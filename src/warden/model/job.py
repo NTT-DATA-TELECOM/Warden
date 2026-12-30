@@ -47,6 +47,7 @@ class ControlMJob:
     in_conditions: list[Condition] = field(default_factory=list)
     out_conditions: list[Condition] = field(default_factory=list)
     conditional_actions: list[ConditionalAction] = field(default_factory=list)
+    other_elements: list[dict] = field(default_factory=list)     # QUANTITATIVE, RULE_BASED_CALENDARS... (no evaluados)
     controls: list[dict] = field(default_factory=list)
     shouts: list[dict] = field(default_factory=list)
     variables: dict[str, str] = field(default_factory=dict)

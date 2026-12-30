@@ -1,0 +1,11 @@
+# Hallazgos aceptados: problemas conocidos que el equipo ha decidido asumir hasta una fecha.
+# Siguen en el informe, marcados como aceptados, pero no se cuentan como pendientes ni activan --fail-on.
+# Al pasar la fecha `expires` vuelven a contar. Los cuatro campos son obligatorios.
+# El informe HTML tiene en cada hallazgo un botón que copia su entrada lista para pegar aquí.
+#
+# accepted:
+#   - id: CTM001-0123456789
+#     reason: "Condición manual: la añade el equipo de facturación cada mes"
+#     owner: "Equipo DWH"
+#     expires: 2027-06-30
+accepted: []

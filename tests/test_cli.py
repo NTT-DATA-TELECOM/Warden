@@ -83,5 +83,53 @@ def test_rule_failure_is_visible(run, monkeypatch, capsys):
     html, js = (next(f for f in files if f.suffix == s).read_text(encoding="utf-8") for s in (".html", ".json"))
     data = json.loads(js)
     assert data["complete"] is False and "CTM004" in data["rule_errors"]
-    assert '"rule_errors": {"CTM004"' in html and "fallo </script>" not in html
+    assert '"rule_errors":{"CTM004"' in html and "fallo </script>" not in html
     assert "AUDITORÍA INCOMPLETA" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- comandos de la v2
+@pytest.fixture
+def files(tmp_path):
+    a, b = tmp_path / "antes.xml", tmp_path / "ahora.xml"
+    a.write_text(xml(job("A", outs=["A-B"], isn=1), job("B", ins=["A-B"], isn=2)), encoding="utf-8")
+    b.write_text(xml(job("B", ins=["A-B"], isn=2)), encoding="utf-8")
+    common = ["--start-date", "2026-10-01", "--days", "30", "--log-dir", str(tmp_path / "logs")]
+    return str(a), str(b), common, tmp_path / "out"
+
+
+def test_diff_command(files, capsys):
+    a, b, common, out = files
+    extra = [*common, "--output-dir", str(out), "--fail-on", "ALTA"]
+    assert cli.main(["diff", a, b, *extra]) == 1
+    text = capsys.readouterr().out
+    assert "+0 -1" in text and "CTM001" in text
+    assert cli.main(["diff", b, a, *extra]) == 0            # corregir no es un hallazgo nuevo
+    data = [json.loads(p.read_text(encoding="utf-8")) for p in out.glob("*.json")]
+    assert data and all(d["complete"] for d in data) and list(out.glob("*.html"))
+
+
+def test_impact_command(files, capsys):
+    a, _, common, _ = files
+    assert cli.main(["impact", "A", a, *common]) == 0
+    assert "Jobs bloqueados: 1 de 2" in capsys.readouterr().out
+    assert cli.main(["impact", "NO_EXISTE", a, *common]) == 2
+    assert cli.main(["impact", "A-B", a, "--remove", *common]) == 2
+
+
+def test_audit_command_name_is_optional(files):
+    a, _, common, out = files
+    assert cli.main(["audit", a, *common, "--output-dir", str(out)]) == 0
+
+
+def test_accepted_findings_do_not_trigger_fail_on(run, tmp_path, capsys):
+    run(BROKEN_MESH)
+    data = json.loads(next((tmp_path / "out").glob("*.json")).read_text(encoding="utf-8"))
+    ids = [f["id"] for f in data["findings"] if f["severity"] == "ALTA"]
+    acc = tmp_path / "a.yaml"
+    entry = '  - {{id: {}, reason: r, owner: o, expires: {}}}\n'
+    acc.write_text("accepted:\n" + "".join(entry.format(i, "2999-01-01") for i in ids), encoding="utf-8")
+    assert run(BROKEN_MESH, "--fail-on", "ALTA", "--accepted", str(acc))[0] == 0
+    assert "Aceptados" in capsys.readouterr().out
+    acc.write_text("accepted:\n" + "".join(entry.format(i, "2020-01-01") for i in ids), encoding="utf-8")
+    assert run(BROKEN_MESH, "--fail-on", "ALTA", "--accepted", str(acc))[0] == 1
+    assert run(BROKEN_MESH, "--accepted", str(tmp_path / "no.yaml"))[0] == 2

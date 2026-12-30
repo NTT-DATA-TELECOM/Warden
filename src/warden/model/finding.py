@@ -49,6 +49,7 @@ class Finding:
     related_findings: list[str] = field(default_factory=list)
     evidence: dict = field(default_factory=dict)
     subgraph: dict | None = None
+    accepted: dict | None = None        # motivo, responsable y caducidad si el equipo lo ha aceptado
     id: str = ""
     # Qué identifica al problema (por defecto job + condición). Nunca debe incluir textos ni recuentos,
     # para que el mismo problema conserve su ID entre exports y periodos simulados distintos.

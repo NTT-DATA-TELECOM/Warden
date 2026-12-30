@@ -181,8 +181,10 @@ class ControlMXmlParser:
                 job.shouts.append(dict(c))
             elif tag == "CONTROL":
                 job.controls.append(dict(c))
-            elif tag not in KNOWN_JOB_CHILDREN:
-                self._warn(f"Job {key}: etiqueta no soportada <{tag}>")
+            else:
+                job.other_elements.append({"type": tag, **c})
+                if tag not in KNOWN_JOB_CHILDREN:
+                    self._warn(f"Job {key}: etiqueta no soportada <{tag}>")
         folder.job_keys.append(key)
         self.workspace.jobs[key] = job
 

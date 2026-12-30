@@ -19,7 +19,7 @@ from typing import Callable
 import networkx as nx
 
 from ..config import AuditConfig
-from ..model import Condition, ConditionRole, ControlMWorkspace, Dependency
+from ..model import Condition, ConditionRole, ControlMWorkspace, Dependency, OdateKind
 
 log = logging.getLogger(__name__)
 
@@ -150,7 +150,8 @@ class DependencyGraph:
 
     # ------------------------------------------------------------------ impacto
     def blocked_closure(self, seed_jobs: set[str] = frozenset(), blocked_conds: set[str] = frozenset(),
-                        alive: Callable[[str], bool] | None = None) -> set[str]:
+                        alive: Callable[[str], bool] | None = None, live_conds: set[str] = frozenset(),
+                        live_forced: set[str] = frozenset(), same_day: bool = False) -> set[str]:
         """Jobs que no pueden ejecutarse si `seed_jobs` no se ejecutan y `blocked_conds` no llegan.
 
         Respeta alternativas: un job queda bloqueado solo si algún grupo AND de sus INCOND tiene
@@ -160,6 +161,10 @@ class DependencyGraph:
         `alive(job)` permite un análisis para una fecha concreta: los jobs no planificados ese
         día no cuentan como productores alternativos ni como afectados. Sin `alive` el análisis
         es independiente de la fecha (conservador: un productor posible algún día cuenta).
+
+        `live_conds` / `live_forced`: condiciones y jobs forzados que siguen llegando aunque la semilla
+        falle (sus acciones ON NOTOK). `same_day` limita la propagación a dependencias ODAT->ODAT, las
+        únicas que afectan a la misma fecha lógica.
         """
         blocked: set[str] = set(seed_jobs)
         frontier: list[str] = [s for seed in seed_jobs for s in self.successors(seed)]
@@ -172,31 +177,37 @@ class DependencyGraph:
             if alive is not None and not alive(cand):
                 continue
             # Un candidato no bloqueado ahora se reevalúa si se bloquea otro de sus predecesores.
-            if self._is_blocked(cand, blocked, blocked_conds, alive):
+            if self._is_blocked(cand, blocked, blocked_conds, alive, live_conds, live_forced, same_day):
                 blocked.add(cand)
                 frontier.extend(self.successors(cand))
         return blocked - set(seed_jobs)
 
     def _is_blocked(self, key: str, blocked: set[str], blocked_conds: set[str],
-                    alive: Callable[[str], bool] | None) -> bool:
+                    alive: Callable[[str], bool] | None, live_conds: set[str], live_forced: set[str],
+                    same_day: bool) -> bool:
         job = self.ws.jobs[key]
         forcers = self.forced_by.get(key)
-        if forcers and key not in self.self_ordered:
+        if forcers and key not in self.self_ordered and key not in live_forced:
             if all(f in blocked or (alive is not None and not alive(f)) for f in forcers):
                 return True
         groups, _ = job.in_condition_groups()
         for group in groups:
-            if all(self._cond_dead(c.name, key, blocked, blocked_conds, alive) for c in group):
+            if all(self._cond_dead(c, key, blocked, blocked_conds, alive, live_conds, same_day) for c in group):
                 return True
         return False
 
-    def _cond_dead(self, cond: str, consumer: str, blocked: set[str], blocked_conds: set[str],
-                   alive: Callable[[str], bool] | None) -> bool:
+    def _cond_dead(self, inc: Condition, consumer: str, blocked: set[str], blocked_conds: set[str],
+                   alive: Callable[[str], bool] | None, live_conds: set[str], same_day: bool) -> bool:
+        cond = inc.name
+        if cond in live_conds or (same_day and inc.odate_kind != OdateKind.ODAT):
+            return False
         if cond in blocked_conds:
             return True
         prods = self.producers_of(cond, exclude=consumer)
         if not prods:
             return False   # sin productor: no es consecuencia de este bloqueo (lo cubre su propia regla)
+        if same_day and any(p.condition.odate_kind != OdateKind.ODAT for p in prods):
+            return False   # la condición de esa fecha puede haberse generado otro día
         return all(p.job in blocked or (alive is not None and not alive(p.job)) for p in prods)
 
     def split_impact(self, seeds: set[str], impacted: set[str], blocked_conds: set[str] = frozenset()) -> tuple[list[str], list[str]]:

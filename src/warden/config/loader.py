@@ -30,6 +30,7 @@ class AuditConfig:
     fan_in_media: int = 30
     max_dates_listed: int = 15
     critical_external_impact: int = 10
+    critical_job_impact: int = 50
     severity_overrides: dict[str, str] = field(default_factory=dict)
     disabled_rules: set[str] = field(default_factory=set)
     naming_separator: str = "-TO-"
@@ -93,6 +94,7 @@ def load_config(path: str | Path | None = None) -> AuditConfig:
         fan_in_media=int(thr.get("fan_in_media", 30)),
         max_dates_listed=int(thr.get("max_dates_listed", 15)),
         critical_external_impact=int(thr.get("critical_external_impact", 10)),
+        critical_job_impact=int(thr.get("critical_job_impact", 50)),
         severity_overrides={str(k): str(v).upper() for k, v in (raw.get("severity_overrides") or {}).items()},
         disabled_rules={str(r) for r in raw.get("disabled_rules") or []},
         naming_separator=str(naming.get("separator", "-TO-")),

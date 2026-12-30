@@ -141,7 +141,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
   </li>
   <li><strong>Comprueba que funciona</strong>
     <div class="cmd"><pre>python -m pytest -q</pre><button type="button">Copiar</button></div>
-    Debe terminar con <code>89 passed</code>.
+    Debe terminar con <code>127 passed</code>.
   </li>
 </ol>
 
@@ -179,8 +179,17 @@ cd Warden</pre><button type="button">Copiar</button></div>
 report/controlm_audit_AAAAMMDD_HHMMSS.json   mismos datos, para automatizar
 logs/controlm_audit_AAAAMMDD_HHMMSS.log      traza de la ejecución</div>
 
+<h3>Comparar dos exports</h3>
+<p>Antes de un pase, o para saber qué ha cambiado desde la última vez. El informe muestra los jobs modificados y los hallazgos que aparecen o se resuelven.</p>
+<div class="cmd"><pre>python warden.py diff "input/export anterior.xml" "input/export nuevo.xml"</pre><button type="button">Copiar</button></div>
+<h3>Ver qué pasa si un job falla</h3>
+<p>También admite el nombre de una condición. Añade <code>--date AAAA-MM-DD</code> para una fecha concreta o <code>--remove</code> para simular que el job se elimina.</p>
+<div class="cmd"><pre>python warden.py impact NOMBRE_DEL_JOB "input/Complete Workspace.xml"</pre><button type="button">Copiar</button></div>
+<h3>Aceptar un problema conocido</h3>
+<p>Abre el hallazgo en el informe, pulsa <strong>Copiar entrada para aceptarlo</strong> y pégala en <code>config/accepted_findings.yaml</code>, debajo de <code>accepted:</code> (quita los corchetes <code>[]</code> la primera vez). Completa el motivo, el responsable y la fecha de caducidad. Hasta esa fecha no contará como pendiente.</p>
+
 <h2 id="informe">Leer el informe</h2>
-<p>El HTML funciona sin conexión y se puede enviar por correo. Arriba muestra el resumen (jobs, folders, dependencias y número de hallazgos por severidad). Debajo están los filtros por severidad, regla, folder, application y sub-application, y un buscador de jobs y condiciones. Al abrir un hallazgo se ven la condición, el productor, el consumidor, la planificación, las fechas afectadas, la causa raíz, el impacto, la recomendación y, si aplica, el subgrafo de jobs afectados.</p>
+<p>El HTML funciona sin conexión y se puede enviar por correo. La pestaña <strong>Resumen</strong> indica qué corregir primero y en qué fechas hay fallos. En <strong>Hallazgos</strong> están los filtros por severidad, regla, folder, application y sub-application, y un buscador de jobs y condiciones. <strong>Jobs críticos</strong> ordena los jobs por lo que bloquean si fallan, y <strong>Explorar jobs</strong> muestra la ficha y el grafo de cualquiera. Al abrir un hallazgo se ven la condición, el productor, el consumidor, la planificación, las fechas afectadas, la causa raíz, el impacto, la recomendación y, si aplica, el subgrafo de jobs afectados.</p>
 <div class="tbl"><table>
   <thead><tr><th>Severidad</th><th>Significado</th><th>Qué hacer</th></tr></thead>
   <tbody>

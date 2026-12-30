@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
+from ..analysis.accepted import AcceptedReport, pending_causes
+from ..analysis.criticality import critical_jobs, job_impacts
+from ..analysis.cross_mesh import analyse_meshes
 from ..model import Severity
 from ..rules import RULE_NAMES, AuditResult
 
@@ -14,6 +18,7 @@ from ..rules import RULE_NAMES, AuditResult
 def build_summary(result: AuditResult) -> dict:
     ws, g = result.workspace, result.graph
     sev = Counter(f.severity.value for f in result.findings)
+    pending = Counter(f.severity.value for f in result.findings if not f.accepted)
     ext_conds = {c for c in g.consumers if result.config.is_external(c) and not g.producers.get(c)}
     root_alta = [f for f in result.findings if f.severity == Severity.ALTA and f.is_root_cause]
     return {
@@ -26,12 +31,22 @@ def build_summary(result: AuditResult) -> dict:
         "external_dependencies": len(ext_conds),
         "isolated_jobs": len(g.isolated_jobs()),
         "severity": {s.value: sev.get(s.value, 0) for s in Severity},
+        "severity_pending": {s.value: pending.get(s.value, 0) for s in Severity},
+        "accepted": sum(bool(f.accepted) for f in result.findings),
         "root_causes_alta": len(root_alta),
+        "root_causes_pending": len(pending_causes(result)),
         "by_rule": dict(sorted(Counter(f.rule_id for f in result.findings).items())),
     }
 
 
-def build_payload(result: AuditResult, generated_at: datetime) -> dict:
+def _acceptances(items) -> list[dict]:
+    return [{**asdict(a), "expires": a.expires.isoformat()} for a in items]
+
+
+def build_payload(result: AuditResult, generated_at: datetime, accepted: AcceptedReport | None = None) -> dict:
+    accepted = accepted or AcceptedReport()
+    impacts = job_impacts(result)
+    result.job_impacts = impacts   # lo reutiliza el informe HTML
     sim = result.simulator
     ws = result.workspace
     return {
@@ -52,12 +67,20 @@ def build_payload(result: AuditResult, generated_at: datetime) -> dict:
              "datacenter": f.datacenter}
             for f in ws.folders.values()
         ],
+        "accepted_findings": {"applied": _acceptances(accepted.applied), "expired": _acceptances(accepted.expired),
+                              "not_found": _acceptances(accepted.not_found)},
+        "critical_jobs": [
+            {"job": i.key, "blocked_jobs": i.total, "direct": i.direct, "indirect": i.total - i.direct,
+             "failure_reactions": i.reactions, "unattended": i.unattended}
+            for i in critical_jobs(result, impacts)
+        ],
+        "cross_mesh": asdict(analyse_meshes(result)),
         "findings": [f.to_dict() for f in result.findings],
     }
 
 
-def write_json(result: AuditResult, path: Path, generated_at: datetime) -> Path:
+def write_json(payload: dict, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as fh:
-        json.dump(build_payload(result, generated_at), fh, ensure_ascii=False, indent=2, default=str)
+        json.dump(payload, fh, ensure_ascii=False, indent=2, default=str)
     return path

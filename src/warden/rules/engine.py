@@ -26,6 +26,7 @@ class AuditResult:
     findings: list[Finding]
     timings: dict[str, float] = field(default_factory=dict)
     rule_errors: dict[str, str] = field(default_factory=dict)
+    job_impacts: dict = field(default_factory=dict, repr=False)   # clave -> JobImpact (analysis.criticality)
 
 
 def _ensure_unique_ids(findings: list[Finding]) -> None:

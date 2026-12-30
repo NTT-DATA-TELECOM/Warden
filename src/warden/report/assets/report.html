@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>__CSS__
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:10px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:9px 13px;font:inherit;color:var(--muted);cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.bar{display:block;height:10px;min-width:2px;border-radius:0 4px 4px 0;background:var(--bar)}.barcell{width:26%;min-width:120px;vertical-align:middle!important}
+.cal{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px 18px}.cal table{width:auto}.cal caption{font-size:12px;color:var(--muted);text-align:left;padding-bottom:3px}
+.cal td{padding:1px}.cal i{display:block;width:15px;height:15px;border-radius:3px;background:var(--h0);font-size:0}
+.cal button{display:block;width:15px;height:15px;border:0;border-radius:3px;padding:0;cursor:pointer}
+.l1{background:var(--h1)!important}.l2{background:var(--h2)!important}.l3{background:var(--h3)!important}.l4{background:var(--h4)!important}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);padding:7px 0;flex-wrap:wrap;align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.graph{border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-top:8px;overflow:hidden}
+.graph svg{display:block;width:100%;height:440px;cursor:grab;touch-action:none}.graph svg:active{cursor:grabbing}
+.gbar{display:flex;gap:6px;padding:7px 9px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+svg text{font:11px system-ui,sans-serif;fill:var(--ink)}svg [data-job]{cursor:pointer}svg [data-job]:hover rect{stroke-width:3}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:0 16px}
+.nw{white-space:nowrap;overflow-wrap:normal!important}
+.search{width:min(100%,520px)}#hits{max-height:230px;overflow:auto;margin-top:6px}#hits .link{display:block;padding:3px 0}
+</style>
+</head>
+<body><div class="wrap">
+<header><h1>Auditoría de malla Control-M</h1><div class="sub" id="sub"></div></header>
+<section id="alerts"></section>
+<nav role="tablist" id="tabs"></nav>
+<main>
+<section id="p-resumen" role="tabpanel"></section>
+<section id="p-hallazgos" role="tabpanel" hidden>
+  <div class="filters">
+    <select id="fSev" aria-label="Severidad"><option value="">Severidad: todas</option></select>
+    <select id="fRule" aria-label="Regla"><option value="">Regla: todas</option></select>
+    <select id="fFolder" aria-label="Folder"><option value="">Folder: todos</option></select>
+    <select id="fApp" aria-label="Application"><option value="">Application: todas</option></select>
+    <select id="fSub" aria-label="Sub-application"><option value="">Sub-application: todas</option></select>
+    <select id="fState" aria-label="Estado"><option value="">Todos los hallazgos</option><option value="pend">Sin aceptar</option><option value="root">Solo causas raíz</option><option value="acc">Aceptados</option></select>
+    <input id="fText" aria-label="Buscar" placeholder="Buscar job, condición o texto…"><span class="count" id="count"></span>
+  </div>
+  <div id="list"></div><p style="text-align:center"><button class="btn" id="more" hidden>Mostrar más</button></p>
+</section>
+<section id="p-criticos" role="tabpanel" hidden></section>
+<section id="p-jobs" role="tabpanel" hidden>
+  <h2>Explorar un job</h2>
+  <input class="search" id="jq" aria-label="Buscar job" placeholder="Escribe parte del nombre del job…" autocomplete="off"><div id="hits"></div><div id="job"></div>
+</section>
+<section id="p-mallas" role="tabpanel" hidden></section>
+</main></div>
+<script>
+const D = __DATA__;
+__JS__
+const F = D.findings, J = D.jobs, S = D.summary, O = D.overview, byId = Object.fromEntries(F.map(f => [f.id, f]));
+const jobLink = i => `<button class="link" data-job="${i}">${esc(J[i].n)}</button>`;
+const findLink = f => `<button class="link" data-find="${esc(f.id)}">${esc(f.title)}</button>`;
+const impact = f => f.n_direct + f.n_indirect;
+const dayMs = 864e5, start = Date.parse(D.sim.start + "T00:00:00Z"), iso = n => new Date(start + n * dayMs).toISOString().slice(0, 10);
+
+$("sub").textContent = `${D.files.join(", ")} · simulación ${D.sim.start} → ${D.sim.end} (${D.sim.days} días) · generado ${D.generated} · Warden ${D.version}`;
+const errs = Object.entries(D.rule_errors).map(([r, e]) => `${r} — ${D.rules[r] || ""}: ${e}`);
+$("alerts").innerHTML = (errs.length ? `<div class="alert err" role="alert"><b>Auditoría incompleta.</b> Han fallado ${plural(errs.length, "regla", "reglas")} y faltan sus hallazgos:${items(errs)}</div>` : "")
+  + D.cross.warnings.map(w => `<div class="alert">${esc(w)}</div>`).join("")
+  + (D.parse_warnings.length ? `<details class="alert"><summary>${plural(D.parse_warnings.length, "aviso", "avisos")} al leer el XML: hay elementos que no se han analizado</summary>${items(D.parse_warnings)}</details>` : "");
+
+/* ---------- pestañas y navegación (#hallazgos, #job=…, #f=…) ---------- */
+const TABS = [["resumen", "Resumen"], ["hallazgos", `Hallazgos (${fmt(F.length)})`], ["criticos", "Jobs críticos"], ["jobs", "Explorar jobs"]];
+if (D.meshes.length > 1) TABS.push(["mallas", "Entre mallas"]);
+$("tabs").innerHTML = TABS.map(([id, t]) => `<button role="tab" data-tab="${id}">${t}</button>`).join("");
+function show(tab){
+  TABS.forEach(([id]) => $("p-" + id).hidden = id !== tab);
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+}
+function route(){
+  const h = decodeURIComponent(location.hash.slice(1)), eq = h.indexOf("="), k = eq < 0 ? h : h.slice(0, eq), v = eq < 0 ? "" : h.slice(eq + 1);
+  if (k === "job") { const i = J.findIndex(j => j.k === v); show("jobs"); if (i >= 0) showJob(i); }
+  else if (k === "f" && byId[v]) { show("hallazgos"); openFinding(v); }
+  else show(TABS.some(t => t[0] === k) ? k : "resumen");
+}
+const go = h => { const x = "#" + encodeURIComponent(h).replace("%3D", "="); location.hash === x ? route() : location.hash = x; };
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-tab],[data-job],[data-find],[data-day],[data-copy]"); if (!t) return;
+  if (t.dataset.tab) go(t.dataset.tab);
+  else if (t.dataset.job) { if (!dragged) { go("job=" + J[+t.dataset.job].k); scrollTo(0, 0); } }
+  else if (t.dataset.find) go("f=" + t.dataset.find);
+  else if (t.dataset.day) dayDetail(+t.dataset.day);
+  else if (t.dataset.copy) copy(acceptSnippet(byId[t.dataset.copy]), t);
+});
+
+/* ---------- calendario ---------- */
+function calendar(counts, label, clickable){
+  const months = {};
+  for (let n = 0; n < D.sim.days; n++) (months[iso(n).slice(0, 7)] ||= []).push(n);
+  const cell = n => { const c = counts[n] || 0, tip = `${iso(n)}: ${label(c)}`;
+    return c && clickable ? `<button class="l${Math.min(c, 4)}" data-day="${n}" title="${tip}" aria-label="${tip}"></button>` : `<i class="${c ? "l" + (clickable ? Math.min(c, 4) : 3) : ""}" title="${tip}">${c || ""}</i>`; };
+  return `<div class="cal">${Object.entries(months).map(([m, ds]) => {
+    const lead = (new Date(start + ds[0] * dayMs).getUTCDay() + 6) % 7, cells = [...Array(lead).fill(null), ...ds]; let rows = "";
+    for (let i = 0; i < cells.length; i += 7) rows += `<tr>${cells.slice(i, i + 7).map(n => `<td>${n === null ? "" : cell(n)}</td>`).join("")}</tr>`;
+    const name = new Date(start + ds[0] * dayMs).toLocaleDateString("es-ES", {month: "short", year: "numeric", timeZone: "UTC"});
+    return `<table><caption>${name}</caption>${rows}</table>`; }).join("")}</div>`;
+}
+function dayDetail(n){
+  const fs = F.filter(f => !f.accepted && (f.sev === "ALTA" || f.sev === "MEDIA") && f.fail.includes(n));
+  $("day").innerHTML = `<h3>${iso(n)}</h3>${fs.map(f => `<div>${sevTag(f.sev)} ${findLink(f)}</div>`).join("")}`;
+}
+
+/* ---------- resumen ---------- */
+(function(){
+  const c = O.causes.map(i => byId[i]), P = S.severity_pending, a = D.accepted;
+  const accRow = (x, st) => `<tr><td>${byId[x.id] ? findLink(byId[x.id]) : esc(x.id)}</td><td>${esc(x.reason)}</td><td>${esc(x.owner)}</td><td class="num">${esc(x.expires)}</td><td>${st}</td></tr>`;
+  const acc = a.expired.map(x => accRow(x, "Caducado: vuelve a contar")).concat(a.applied.map(x => accRow(x, "Vigente")), a.not_found.map(x => accRow(x, "Ya no aparece")));
+  $("p-resumen").innerHTML = `<div class="panel verdict ${c.length || errs.length ? "bad" : ""}"><p>${c.length
+    ? `${plural(c.length, "causa raíz ALTA pendiente", "causas raíz ALTA pendientes")}, con ${plural(O.affected, "job afectado", "jobs afectados")} de ${fmt(S.jobs)}.`
+    : errs.length ? "No hay causas raíz ALTA en las reglas ejecutadas, pero la auditoría está incompleta." : "No hay causas raíz ALTA pendientes."}</p>
+    ${c.length ? "<p>Los jobs afectados incluyen los que tienen el problema y los que quedarían bloqueados detrás.</p>" : ""}</div>
+  <div class="kpis">${kpis([["Jobs", S.jobs], ["Folders", S.folders], ["Dependencias", S.dependencies], ["Condiciones externas", S.external_dependencies],
+    ["ALTA pendientes", P.ALTA], ["MEDIA pendientes", P.MEDIA], ["BAJA pendientes", P.BAJA], ["INFO", P.INFO], ["Aceptados", S.accepted]])}</div>
+  ${c.length ? `<h2>Qué corregir primero</h2><div class="panel scroll"><table class="grid wide"><tr><th>Regla</th><th>Problema</th><th>Folder</th><th class="num">Jobs bloqueados</th></tr>
+    ${c.map(f => `<tr><td><span class="rid">${f.rule}</span></td><td>${findLink(f)}</td><td class="nw">${esc(f.folder)}</td><td class="num">${fmt(impact(f))}</td></tr>`).join("")}</table></div>` : ""}
+  ${Object.keys(O.per_day).length ? `<h2>Fechas con fallo de planificación</h2><div class="panel"><p class="muted">Hallazgos ALTA o MEDIA en los que un job se ordena ese día sin que se genere la condición que espera. Pulsa un día para verlos.</p>
+    <div class="legend"><span><i style="background:var(--h0)"></i>0</span>${[1, 2, 3, 4].map(n => `<span><i class="l${n}"></i>${n}${n === 4 ? " o más" : ""}</span>`).join("")}</div>
+    ${calendar(O.per_day, n => plural(n, "hallazgo", "hallazgos"), true)}<div id="day" aria-live="polite"></div></div>` : ""}
+  <div class="two">${O.externals.length ? `<div><h2>Dependencias externas más críticas</h2><div class="panel scroll"><table class="grid"><tr><th>Condición</th><th class="num">Jobs que dependen</th></tr>
+    ${O.externals.map(i => byId[i]).map(f => `<tr><td><button class="link" data-find="${f.id}">${esc(f.cond)}</button></td><td class="num">${fmt(impact(f))}</td></tr>`).join("")}</table></div></div>` : ""}
+  ${D.critical.length ? `<div><h2>Jobs más críticos</h2><div class="panel scroll"><table class="grid"><tr><th>Job</th><th class="num">Bloquea si falla</th></tr>
+    ${D.critical.slice(0, 8).map(i => `<tr><td>${jobLink(i)}</td><td class="num">${fmt(J[i].t)}</td></tr>`).join("")}</table></div></div>` : ""}</div>
+  ${acc.length ? `<h2>Hallazgos aceptados</h2><div class="panel scroll"><table class="grid wide"><tr><th>Hallazgo</th><th>Motivo</th><th>Responsable</th><th class="num">Hasta</th><th>Estado</th></tr>${acc.join("")}</table></div>` : ""}`;
+})();
+
+/* ---------- hallazgos ---------- */
+function fill(id, values, label){ [...new Set(values.filter(Boolean))].sort().forEach(v => $(id).add(new Option(label ? label(v) : v, v))); }
+["ALTA", "MEDIA", "BAJA", "INFO"].filter(s => F.some(f => f.sev === s)).forEach(s => $("fSev").add(new Option(s, s)));
+fill("fRule", F.map(f => f.rule), v => `${v} — ${D.rules[v] || ""}`);
+fill("fFolder", F.map(f => f.folder)); fill("fApp", F.map(f => f.app)); fill("fSub", F.map(f => f.subapp));
+const PAGE = 100, FILTERS = ["fSev", "fRule", "fFolder", "fApp", "fSub", "fState"]; let shown = PAGE, filtered = F;
+function apply(){
+  const v = Object.fromEntries(FILTERS.map(i => [i, $(i).value])), q = $("fText").value.toLowerCase();
+  filtered = F.filter(f => (!v.fSev || f.sev === v.fSev) && (!v.fRule || f.rule === v.fRule) && (!v.fFolder || f.folder === v.fFolder)
+    && (!v.fApp || f.app === v.fApp) && (!v.fSub || f.subapp === v.fSub)
+    && (!v.fState || (v.fState === "root" ? f.is_root : v.fState === "acc" ? f.accepted : !f.accepted))
+    && (!q || [f.job_key, f.cond, f.title, f.desc, f.id].join(" ").toLowerCase().includes(q)));
+  shown = PAGE; renderList();
+}
+const card = f => `<details class="f ${f.accepted ? "accepted" : ""}" data-id="${f.id}"><summary>${sevTag(f.sev)}<span class="rid">${f.rule}</span><span class="t">${esc(f.title)}</span>
+  ${f.is_root && f.sev === "ALTA" ? '<span class="tag root">Causa raíz</span>' : ""}${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.status ? `<span class="tag">${esc(f.status)}</span>` : ""}
+  ${impact(f) ? `<span class="imp">impacto ${fmt(impact(f))}</span>` : ""}</summary><div class="body"></div></details>`;
+function renderList(){
+  $("list").innerHTML = filtered.length ? filtered.slice(0, shown).map(card).join("") : '<div class="empty">Sin hallazgos para estos filtros.</div>';
+  $("count").textContent = `${fmt(filtered.length)} de ${fmt(F.length)} hallazgos`; $("more").hidden = shown >= filtered.length;
+}
+const list = (a, total) => a.length ? `<div class="list">${a.map(esc).join("<br>")}${total > a.length ? `<br>… y ${fmt(total - a.length)} más` : ""}</div>` : "";
+const row = (k, v, raw) => v ? `<tr><th>${k}</th><td>${raw ? v : esc(v)}</td></tr>` : "";
+const q2 = s => JSON.stringify(String(s));
+const acceptSnippet = f => `  # ${f.title.replace(/\s+/g, " ")}\n  - id: ${f.id}\n    reason: ${q2("")}\n    owner: ${q2("")}\n    expires: AAAA-MM-DD\n`;
+function body(f){
+  const a = f.accepted;
+  return `<table class="kv">${row("Regla", `${f.rule} — ${D.rules[f.rule]}`)}${row("Job", f.j != null ? `${jobLink(f.j)} <span class="muted">${esc(f.job_key)}</span>` : esc(f.job), true)}
+  ${row("Application", [f.app, f.subapp].filter(Boolean).join(" / "))}
+  ${a ? row("Aceptado", `${a.reason}\nResponsable: ${a.owner} · hasta ${a.expires}${a.via ? ` · por su causa ${a.via}` : ""}`) : ""}
+  ${row("Descripción", f.desc)}${row("Condición", f.cond)}${row("Recomendación", f.rec)}
+  ${row("Productor", list(f.producers, f.producers.length), true)}${row("Consumidor", list(f.consumers, f.consumers.length), true)}${row("Planificación", f.planning)}
+  ${f.fail.length ? row("Fechas con fallo", `${plural(f.fail.length, "fecha", "fechas")}<details><summary>Ver calendario</summary>${calendar(Object.fromEntries(f.fail.map(n => [n, 1])), n => n ? "falla" : "sin fallo", false)}</details>`, true)
+    : row("Fechas", f.dates.length ? f.dates.join(", ") + (f.dates_total > f.dates.length ? ` … (${f.dates_total} en total)` : "") : "")}
+  ${row("Causa raíz", f.root)}${row("Impacto directo", f.n_direct ? `${plural(f.n_direct, "job", "jobs")}${list(f.direct, f.n_direct)}` : "", true)}
+  ${row("Impacto indirecto", f.n_indirect ? `${plural(f.n_indirect, "job", "jobs")}${list(f.indirect, f.n_indirect)}` : "", true)}
+  ${row("Relacionados", f.related.filter(i => byId[i]).map(i => findLink(byId[i])).join("<br>"), true)}${row("ID", f.id)}</table>
+  ${a || f.rule === "CTM006" ? "" : `<p><button class="btn" data-copy="${f.id}">Copiar entrada para aceptarlo</button></p>`}<div class="g"></div>`;
+}
+$("list").addEventListener("toggle", e => { const d = e.target;
+  if (d.open && d.dataset.id && !d.dataset.loaded) { const f = byId[d.dataset.id]; d.dataset.loaded = 1; d.querySelector(".body").innerHTML = body(f); if (f.graph) findingGraph(d.querySelector(".g"), f.graph); }
+}, true);
+function openFinding(id){
+  FILTERS.forEach(i => $(i).value = ""); $("fText").value = id; apply();
+  const d = $("list").querySelector("details"); if (d) { d.open = true; d.scrollIntoView({block: "center"}); }
+}
+$("more").onclick = () => { shown += PAGE; renderList(); };
+FILTERS.forEach(i => $(i).onchange = apply); let tm; $("fText").oninput = () => { clearTimeout(tm); tm = setTimeout(apply, 200); };
+
+/* ---------- jobs críticos ---------- */
+(function(){
+  const folders = [...new Set(D.critical.map(i => J[i].f))].sort(), top = D.critical.length ? J[D.critical[0]].t : 1;
+  $("p-criticos").innerHTML = `<h2>Jobs críticos</h2><p class="muted">Jobs que dejarían bloqueados ${fmt(D.critical_threshold)} o más si terminan en NOTOK. «Sin aviso ni reacción» significa que el job no tiene SHOUT ni ON NOTOK: un fallo solo se vería vigilando Control-M.</p>
+  ${D.critical.length ? `<div class="filters"><select id="cF" aria-label="Folder"><option value="">Folder: todos</option>${folders.map(f => `<option>${esc(f)}</option>`).join("")}</select>
+  <select id="cR" aria-label="Reacción"><option value="">Con y sin aviso</option><option value="n">Solo sin aviso ni reacción</option></select><span class="count" id="cN"></span></div><div class="panel scroll" id="cT"></div>` : '<div class="empty">Ningún job llega al umbral.</div>'}`;
+  if (!D.critical.length) return;
+  const draw = () => {
+    const rows = D.critical.filter(i => (!$("cF").value || J[i].f === $("cF").value) && (!$("cR").value || !J[i].r.length));
+    $("cN").textContent = `${plural(rows.length, "job", "jobs")}, ${fmt(rows.filter(i => !J[i].r.length).length)} sin aviso ni reacción${rows.length > 200 ? " · se muestran los 200 primeros" : ""}`;
+    $("cT").innerHTML = `<table class="grid wide"><tr><th>Job</th><th>Folder</th><th class="num">Jobs bloqueados</th><th></th><th>Si falla</th></tr>${rows.slice(0, 200).map(i => { const j = J[i];
+      return `<tr><td>${jobLink(i)}</td><td class="nw">${esc(j.f)}</td><td class="num">${fmt(j.t)}</td><td class="barcell"><span class="bar" style="width:${100 * j.t / top}%" title="${fmt(j.di)} directos, ${fmt(j.t - j.di)} indirectos"></span></td>
+      <td>${j.r.length ? j.r.map(esc).join("<br>") : "Sin aviso ni reacción"}</td></tr>`; }).join("")}</table>`; };
+  $("cF").onchange = $("cR").onchange = draw; draw();
+})();
+
+/* ---------- entre mallas ---------- */
+(function(){
+  const X = D.cross; if (D.meshes.length < 2) return;
+  $("p-mallas").innerHTML = `<h2>Dependencias entre mallas</h2><div class="panel scroll"><table class="grid"><tr><th>Malla</th><th>Datacenter</th><th class="num">Jobs</th></tr>${X.meshes.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.datacenters.join(", ") || "—")}</td><td class="num">${fmt(m.jobs)}</td></tr>`).join("")}</table></div>
+  ${X.links.length ? `<p class="muted">Condiciones que una malla genera y otra espera. «Bloquea» son los jobs de la malla que espera que no podrían ejecutarse si no llega.</p><div class="panel scroll"><table class="grid wide"><tr><th>Condición</th><th>La genera</th><th>La espera</th><th class="num">Bloquea</th></tr>
+  ${X.links.map(l => `<tr><td>${esc(l.condition)}${l.warning ? `<div class="muted">${esc(l.warning)}</div>` : ""}</td><td>${l.producers.map(jobLink).join("<br>")}<div class="muted">${esc(l.source)}</div></td><td>${l.consumers.map(jobLink).join("<br>")}<div class="muted">${esc(l.target)}</div></td><td class="num">${fmt(l.impact)}</td></tr>`).join("")}</table></div>`
+  : '<div class="empty">Ninguna condición generada en una malla se espera en otra.</div>'}`;
+})();
+
+/* ---------- grafos ---------- */
+const ROLE = {root: "var(--alta)", blocked: "var(--media)", affected: "var(--baja)", external: "var(--info)", missing: "#8a55c9", context: "#8a94a3", focus: "var(--accent)", pred: "#8a94a3", succ: "var(--bar)"};
+const BW = 180, BH = 26; let dragged = false;
+function drawGraph(el, nodes, edges, legend, extra = ""){
+  const pos = Object.fromEntries(nodes.map(n => [n.id, n])), xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+  const box = [Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) - Math.min(...xs) + BW + 40, Math.max(...ys) - Math.min(...ys) + BH + 40];
+  const lines = edges.filter(e => pos[e.from] && pos[e.to]).map(e => { const a = pos[e.from], b = pos[e.to];
+    const horiz = Math.abs(a.x - b.x) >= BW, s = b.x >= a.x ? 1 : -1;
+    const [x1, y1, x2, y2] = horiz ? [a.x + (s > 0 ? BW : 0), a.y + BH / 2, b.x + (s > 0 ? 0 : BW), b.y + BH / 2] : [a.x + BW / 2, a.y + (b.y > a.y ? BH : 0), b.x + BW / 2, b.y + (b.y > a.y ? 0 : BH)];
+    const c = horiz ? `C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2}` : `C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2}`;
+    return `<path d="M${x1},${y1} ${c} ${x2},${y2}" fill="none" stroke="#8a94a3" stroke-width="1.2" ${e.kind === "force" ? 'stroke-dasharray="4 3"' : ""} marker-end="url(#arr)"><title>${esc((e.conds || []).join(", ") || "DOFORCEJOB")}</title></path>`; }).join("");
+  const boxes = nodes.map(n => `<g ${n.job != null ? `data-job="${n.job}"` : ""}><rect x="${n.x}" y="${n.y}" width="${BW}" height="${BH}" rx="6" style="fill:var(--card);stroke:${ROLE[n.role] || ROLE.context}" stroke-width="${n.role === "focus" || n.role === "root" ? 2.5 : 1.5}"/><text x="${n.x + 8}" y="${n.y + 17}">${esc(n.label.length > 26 ? n.label.slice(0, 25) + "…" : n.label)}</text><title>${esc(n.tip || n.label)}</title></g>`).join("");
+  el.innerHTML = `<div class="graph"><div class="gbar"><button class="btn" data-z="in" aria-label="Acercar">+</button><button class="btn" data-z="out" aria-label="Alejar">−</button><button class="btn" data-z="fit">Ver todo</button>${extra}<span class="muted">Arrastra para mover · Ctrl + rueda para zoom</span></div>
+    <svg role="img" aria-label="Grafo de dependencias"><defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#8a94a3"/></marker></defs>${lines}${boxes}</svg></div>
+    <div class="legend">${legend.map(([r, t]) => `<span><i style="background:${ROLE[r]}"></i>${t}</span>`).join("")}<span>Línea discontinua: DOFORCEJOB</span></div>`;
+  const svg = el.querySelector("svg"); let v;
+  const W = svg.clientWidth || 1000, H = svg.clientHeight || 440, set = () => svg.setAttribute("viewBox", v.join(" "));
+  const fit = whole => { const k = Math.max(box[2] / W, box[3] / H), z = whole ? k : Math.min(k, 1.25), f = nodes.find(n => n.role === "focus" || n.role === "root") || nodes[0];
+    v = z === k ? [box[0] - (W * k - box[2]) / 2, box[1] - (H * k - box[3]) / 2, W * k, H * k] : [f.x + BW / 2 - W * z / 2, f.y + BH / 2 - H * z / 2, W * z, H * z]; set(); };
+  const zoom = (f, px = .5, py = .5) => { v = [v[0] + v[2] * (1 - f) * px, v[1] + v[3] * (1 - f) * py, v[2] * f, v[3] * f]; set(); };
+  fit(false);
+  el.querySelectorAll("[data-z]").forEach(b => b.onclick = () => b.dataset.z === "fit" ? fit(true) : zoom(b.dataset.z === "in" ? .75 : 1.33));
+  svg.addEventListener("wheel", e => { if (!e.ctrlKey) return; e.preventDefault(); const r = svg.getBoundingClientRect(); zoom(e.deltaY < 0 ? .85 : 1.18, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }, {passive: false});
+  let p = null;
+  svg.onpointerdown = e => { p = [e.clientX, e.clientY, v[0], v[1]]; dragged = false; };
+  svg.onpointermove = e => { if (!p) return; const r = svg.getBoundingClientRect(), dx = e.clientX - p[0], dy = e.clientY - p[1];
+    if (Math.abs(dx) + Math.abs(dy) > 4) { dragged = true; v[0] = p[2] - dx * v[2] / r.width; v[1] = p[3] - dy * v[3] / r.height; set(); } };
+  svg.onpointerup = svg.onpointerleave = () => { p = null; setTimeout(() => dragged = false); };
+}
+const byKey = Object.fromEntries(J.map((j, i) => [j.k, i]));
+function findingGraph(el, g){   // capas por orden topológico
+  const ids = g.nodes.map(n => n.id), ix = Object.fromEntries(ids.map((id, i) => [id, i])), out = ids.map(() => []), deg = ids.map(() => 0), layer = ids.map(() => 0);
+  g.edges.forEach(e => { if (e.from !== e.to) { out[ix[e.from]].push(ix[e.to]); deg[ix[e.to]]++; } });
+  const q = ids.map((_, i) => i).filter(i => !deg[i]);
+  while (q.length) { const u = q.shift(); out[u].forEach(w => { layer[w] = Math.max(layer[w], layer[u] + 1); if (--deg[w] === 0) q.push(w); }); }
+  const n = {}, nodes = g.nodes.map((x, i) => { const r = n[layer[i]] = (n[layer[i]] ?? -1) + 1; return {...x, x: layer[i] * (BW + 70), y: r * 38, tip: x.id, job: byKey[x.id]}; });
+  const used = new Set(g.nodes.map(x => x.role));
+  drawGraph(el, nodes, g.edges, [["root", "Causa"], ["blocked", "Bloqueado directo"], ["affected", "Bloqueado indirecto"], ["external", "Condición externa"], ["missing", "Condición inexistente"]].filter(x => used.has(x[0])),
+    g.truncated ? `<span class="muted">${fmt(g.nodes.length)} de ${fmt(g.total_nodes)} nodos ·</span>` : "");
+}
+
+/* ---------- explorador de jobs ---------- */
+const PRED = J.map(() => []), SUCC = J.map(() => []);
+D.edges.forEach(([u, v, k, c]) => { SUCC[u].push([v, k, c]); PRED[v].push([u, k, c]); });
+const FJ = {}; F.forEach(f => { if (f.j != null) (FJ[f.j] ||= []).push(f); });
+let hitTimer;
+$("jq").oninput = () => { clearTimeout(hitTimer); hitTimer = setTimeout(() => { const q = $("jq").value.trim().toLowerCase(); if (q.length < 2) { $("hits").innerHTML = ""; return; }
+  const r = J.map((j, i) => i).filter(i => (J[i].n + " " + (J[i].desc || "")).toLowerCase().includes(q));
+  $("hits").innerHTML = r.slice(0, 40).map(i => `<button class="link" data-job="${i}">${esc(J[i].n)} [${esc(J[i].f)}]</button>`).join("") + (r.length > 40 ? `<span class="muted">… y ${fmt(r.length - 40)} más</span>` : r.length ? "" : '<span class="muted">Ningún job coincide.</span>'); }, 150); };
+function bits(j){ if (!j.b) return []; const s = atob(j.b), out = []; for (let i = 0; i < J.length; i++) if (s.charCodeAt(i >> 3) >> (i & 7) & 1) out.push(i); return out; }
+function neighbours(i, depth){
+  const lv = {[i]: 0}, MAX = 120; let cut = false;
+  [[PRED, -1], [SUCC, 1]].forEach(([adj, s]) => { let fr = [i]; for (let d = 1; d <= depth; d++) { const nx = []; fr.forEach(u => adj[u].forEach(([w]) => { if (w in lv) return; if (Object.keys(lv).length >= MAX) { cut = true; return; } lv[w] = s * d; nx.push(w); })); fr = nx; } });
+  return [lv, cut];
+}
+function jobGraph(i, depth){
+  const [lv, cut] = neighbours(i, depth), cols = {}; Object.entries(lv).forEach(([k, l]) => (cols[l] ||= []).push(+k));
+  const nodes = Object.entries(cols).flatMap(([l, a]) => a.sort((x, y) => J[x].n.localeCompare(J[y].n)).map((k, r) => ({id: k, job: k, label: J[k].n, tip: J[k].k, x: l * (BW + 80), y: (r - (a.length - 1) / 2) * 36, role: k === i ? "focus" : l < 0 ? "pred" : "succ"})));
+  const edges = nodes.flatMap(n => SUCC[n.id].filter(([w]) => w in lv).map(([w, k, c]) => ({from: n.id, to: w, kind: k === "f" ? "force" : "cond", conds: c})));
+  drawGraph($("jg"), nodes, edges, [["focus", "Este job"], ["pred", "Anteriores"], ["succ", "Posteriores"]],
+    `<label>Niveles <select id="depth">${[1, 2, 3].map(d => `<option ${d === depth ? "selected" : ""}>${d}</option>`).join("")}</select></label>${cut ? '<span class="muted">Se muestran 120 jobs como máximo ·</span>' : ""}`);
+  $("depth").onchange = e => jobGraph(i, +e.target.value);
+}
+function showJob(i){
+  const j = J[i], blocked = bits(j), byF = {}; blocked.forEach(k => byF[J[k].f] = (byF[J[k].f] || 0) + 1);
+  const dep = a => a.length ? `<div class="panel scroll"><table class="grid"><tr><th>Job</th><th>Condición</th></tr>${a.map(([k, t, c]) => `<tr><td>${jobLink(k)}</td><td>${[...(t === "f" ? ["DOFORCEJOB"] : []), ...c].map(esc).join("<br>")}</td></tr>`).join("")}</table></div>` : '<p class="muted">Ninguno en la malla.</p>';
+  $("jq").value = ""; $("hits").innerHTML = "";
+  $("job").innerHTML = `<h2>${esc(j.n)}</h2><div class="panel"><table class="kv">${row("Folder", j.f)}${D.meshes.length > 1 ? row("Malla", D.meshes[j.m]) : ""}${row("Application", j.a)}${row("Descripción", j.desc)}${row("Planificación", j.s)}
+  ${row("Se ordena", `${plural(j.d, "día", "días")} de ${fmt(D.sim.days)}${j.u ? ` (${plural(j.u, "día", "días")} sin poder verificar)` : ""}`)}${row("Si falla", j.r.length ? j.r.join("\n") : "Sin aviso ni reacción (ni SHOUT ni ON NOTOK)")}
+  ${row("Espera de fuera", j.w.map(([c, t]) => `${esc(c)} <span class="tag">${t === "ext" ? "externa" : "nadie la genera"}</span>`).join("<br>"), true)}</table></div>
+  ${FJ[i] ? `<h3>Hallazgos</h3><div class="panel">${FJ[i].map(f => `<div>${sevTag(f.sev)} <span class="rid">${f.rule}</span> ${findLink(f)}</div>`).join("")}</div>` : ""}
+  <h3>¿Y si falla?</h3><div class="panel"><b>${j.t ? `Quedan bloqueados ${plural(j.t, "job", "jobs")}: ${fmt(j.di)} directos y ${fmt(j.t - j.di)} indirectos.` : "Ningún otro job queda bloqueado."}</b>
+  ${j.t ? `<div class="scroll"><table class="grid">${Object.entries(byF).sort((a, b) => b[1] - a[1]).map(([f, n]) => `<tr><td>${esc(f)}</td><td class="num">${fmt(n)}</td></tr>`).join("")}</table></div><details><summary>Ver los jobs</summary><div class="list">${blocked.map(k => esc(`${J[k].n} [${J[k].f}]`)).join("<br>")}</div></details>` : ""}</div>
+  <h3>Dependencias</h3><div id="jg"></div><div class="two"><div><h3>Anteriores (${fmt(PRED[i].length)})</h3>${dep(PRED[i])}</div><div><h3>Posteriores (${fmt(SUCC[i].length)})</h3>${dep(SUCC[i])}</div></div>`;
+  jobGraph(i, 1);
+}
+apply(); addEventListener("hashchange", route); route();
+</script>
+</body></html>

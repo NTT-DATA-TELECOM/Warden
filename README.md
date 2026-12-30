@@ -16,6 +16,14 @@ python -m warden input/complete_workspace.xml --start-date 2026-10-01 --days 365
 python warden.py "Complete Workspace.xml"
 ```
 
+| Comando | Para qué sirve |
+|---|---|
+| `python warden.py malla.xml [otra.xml ...]` | Auditar una malla, o varias a la vez con sus dependencias cruzadas |
+| `python warden.py diff antes.xml ahora.xml` | Comparar dos exports: qué ha cambiado y qué hallazgos aparecen o se resuelven |
+| `python warden.py impact JOB malla.xml` | Ver qué se bloquea si un job falla, se elimina (`--remove`) o si no llega una condición |
+
+### Opciones de la auditoría
+
 | Opción | Descripción |
 |---|---|
 | `xml ...` | Uno o varios XML (se fusionan en un único workspace) |
@@ -25,10 +33,43 @@ python warden.py "Complete Workspace.xml"
 | `--rules CTM001,CTM004` | Ejecutar solo algunas reglas |
 | `--log-level DEBUG\|INFO\|WARNING` | Nivel de log en consola (el fichero en `logs/` siempre es DEBUG) |
 | `--fail-on ALTA` | Devuelve código de salida 1 si hay hallazgos de esa severidad o superior (`ALTA`, `MEDIA`, `BAJA`, `INFO`) |
+| `--accepted` | Ruta alternativa a `accepted_findings.yaml` |
 | `--output-dir`, `--no-html`, `--no-json` | Salidas |
 
 Salidas: `report/controlm_audit_YYYYMMDD_HHMMSS.html` (filtrable, con subgrafo por hallazgo) y `.json` (estructurado),
 y `logs/controlm_audit_YYYYMMDD_HHMMSS.log`.
+
+### Comparar exports (`diff`)
+
+Audita los dos XML con el mismo periodo y configuración y genera `report/warden_diff_*.html` y `.json` con los jobs añadidos,
+eliminados y modificados (campo a campo), las dependencias que cambian y los hallazgos nuevos, resueltos o con otra severidad.
+Con `--fail-on ALTA` devuelve 1 solo si el cambio **introduce** hallazgos de esa severidad: sirve para validar un pase.
+
+* Un job que solo cambia de JOBISN o de folder se reconoce como el mismo si su nombre es único entre los no emparejados.
+* También indica los jobs que nadie ha tocado pero que se ordenan otros días, por ejemplo porque ha cambiado quien los fuerza.
+* De las variables solo se muestra el nombre, porque su valor puede ser sensible. `CMDLINE` sí se muestra entero.
+
+### «¿Y si…?» (`impact`)
+
+Acepta `JOBNAME`, `FOLDER/JOBNAME` o el nombre de una condición. Por defecto simula que el job termina NOTOK y tiene en cuenta
+sus acciones `ON NOTOK`: las condiciones que genera, los jobs que fuerza y `DOACTION OK`, que convierte el fallo en OK.
+Con `--date 2027-01-15` solo cuenta lo que queda bloqueado con seguridad esa fecha lógica (dependencias ODAT); el resto de jobs
+que dependen de él se indica aparte. `--all` lista todos los jobs.
+
+### Hallazgos aceptados
+
+`config/accepted_findings.yaml` recoge los problemas conocidos, con motivo, responsable y caducidad (obligatorios). Siguen en el
+informe, pero no cuentan como pendientes ni activan `--fail-on`. Al caducar vuelven a contar. El botón «Copiar entrada para
+aceptarlo» de cada hallazgo del HTML genera la entrada.
+
+### Informe HTML
+
+* **Resumen**: qué corregir primero, calendario de fechas con fallo y dependencias y jobs más críticos.
+* **Hallazgos**: filtros, detalle y grafo de cada uno.
+* **Jobs críticos**: los que bloquean `thresholds.critical_job_impact` jobs o más (50) si fallan, y si el job avisa o reacciona.
+* **Explorar jobs**: ficha de cualquier job, impacto si falla y grafo navegable.
+* **Entre mallas** (con varios XML): condiciones que una malla genera y otra espera. Avisa si los datacenters son distintos y la
+  condición no tiene un prefijo externo configurado, porque puede no llegar.
 
 Códigos de salida: `0` correcto · `1` hay hallazgos según `--fail-on` · `2` parámetros, configuración o XML no válidos
 (no se genera informe) · `3` auditoría incompleta porque ha fallado alguna regla (el informe lo indica arriba).
@@ -47,7 +88,8 @@ src/warden/
   graph/dependency_graph.py   grafo networkx + índices condición->productores/consumidores, job->pred/succ, bloqueo
   scheduler/                  evaluación de calendario (calendar_rules) y simulación con DOFORCEJOB y PREV/NEXT
   rules/                      reglas independientes con identificador + motor + impacto/causa raíz
-  report/                     HTML autocontenido y JSON
+  analysis/                   aceptados, «¿y si…?», jobs críticos, dependencias entre mallas y comparación de exports
+  report/                     HTML autocontenido y JSON (plantillas en report/assets/)
   config/loader.py            controlm_rules.yaml
   performance/                interfaces para la futura fase de rendimiento (no implementada)
 ```

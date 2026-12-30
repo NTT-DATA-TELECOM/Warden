@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>__CSS__
+.old{color:var(--muted);text-decoration:line-through}.grid ul{margin:0;padding-left:16px}
+</style>
+</head>
+<body><div class="wrap">
+<header><h1>Comparación de mallas</h1><div class="sub" id="sub"></div></header>
+<div id="alerts"></div><div id="verdict"></div><section class="kpis" id="kpis"></section>
+<div id="findings"></div>
+<h2>Jobs modificados</h2>
+<div class="filters"><input id="q" aria-label="Buscar en los cambios" placeholder="Buscar job, condición o valor…">
+<select id="g" aria-label="Tipo de cambio"><option value="">Todos los cambios</option></select><span class="count" id="count"></span></div>
+<div id="jobs"></div><div id="rest"></div>
+</div>
+<script>
+const D = __DATA__;
+__JS__
+const S = D.summary, base = p => p.split(/[\\/]/).pop();
+$("sub").textContent = `Antes: ${base(D.old_file)} · Ahora: ${base(D.new_file)} · simulación ${D.simulation.start} → ${D.simulation.end} · generado ${D.generated_at.replace("T"," ")}`;
+const errs = [["antes", D.rule_errors.old], ["ahora", D.rule_errors.new]].flatMap(([w, e]) => Object.entries(e).map(([r, x]) => `${r} (${w}): ${x}`));
+$("alerts").innerHTML = (errs.length ? `<div class="alert err" role="alert"><b>Comparación incompleta.</b> Han fallado reglas:${items(errs)}</div>` : "")
+  + D.warnings.map(w => `<div class="alert">${esc(w)}</div>`).join("");
+const bad = D.findings_new.filter(f => f.severity === "ALTA" && !f.accepted).length
+  + D.findings_severity_changed.filter(f => f.severity === "ALTA" && !f.accepted).length;
+$("verdict").innerHTML = `<div class="panel verdict ${bad ? "bad" : ""}"><p>${bad
+  ? `El cambio introduce ${plural(bad, "problema de severidad ALTA", "problemas de severidad ALTA")}.` : "El cambio no introduce problemas de severidad ALTA."}</p>
+  <p>${plural(S.findings_new, "hallazgo nuevo", "hallazgos nuevos")}, ${plural(S.findings_resolved, "resuelto", "resueltos")} y ${fmt(S.findings_unchanged)} sin cambios.</p></div>`;
+$("kpis").innerHTML = kpis([["Jobs añadidos", S.jobs_added], ["Jobs eliminados", S.jobs_removed], ["Jobs modificados", S.jobs_modified],
+  ["Con otra planificación por cambios ajenos", S.jobs_rescheduled_indirectly], ["Dependencias añadidas", S.dependencies_added],
+  ["Dependencias eliminadas", S.dependencies_removed]]);
+const card = f => `<details class="f ${f.accepted ? "accepted" : ""}"><summary>${f.old_severity ? `${sevTag(f.old_severity)} → ` : ""}${sevTag(f.severity)}<span class="rid">${f.rule}</span>
+  <span class="t">${esc(f.title)}</span>${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.impact ? `<span class="imp">impacto ${fmt(f.impact)}</span>` : ""}</summary>
+  <div class="body"><table class="kv"><tr><th>Regla</th><td>${esc(D.rules[f.rule])}</td></tr><tr><th>Descripción</th><td>${esc(f.description)}</td></tr>
+  ${f.changed_jobs.length ? `<tr><th>Jobs implicados que han cambiado</th><td>${f.changed_jobs.map(esc).join("\n")}</td></tr>` : ""}
+  ${f.recommendation ? `<tr><th>Recomendación</th><td>${esc(f.recommendation)}</td></tr>` : ""}<tr><th>ID</th><td>${esc(f.id)}</td></tr></table></div></details>`;
+const block = (t, a, empty) => a.length ? `<h2>${t} (${fmt(a.length)})</h2>${a.map(card).join("")}` : (empty ? `<h2>${t}</h2><p class="muted">${empty}</p>` : "");
+$("findings").innerHTML = block("Hallazgos nuevos", D.findings_new, "Ninguno.") + block("Cambian de severidad", D.findings_severity_changed)
+  + block("Hallazgos resueltos", D.findings_resolved, "Ninguno.");
+[...new Set(D.jobs_modified.flatMap(j => j.changes.map(c => c.group)))].sort().forEach(g => $("g").add(new Option(g[0].toUpperCase() + g.slice(1), g)));
+const vals = a => a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="muted">—</span>';
+function render(){
+  const q = $("q").value.toLowerCase(), g = $("g").value;
+  const rows = D.jobs_modified.filter(j => (!g || j.changes.some(c => c.group === g)) && (!q || JSON.stringify(j).toLowerCase().includes(q)));
+  $("count").textContent = `${fmt(rows.length)} de ${fmt(D.jobs_modified.length)}`;
+  $("jobs").innerHTML = rows.map(j => `<details class="f" ${rows.length <= 5 ? "open" : ""}><summary><span class="t">${esc(j.job_name)}</span><span class="tag">${esc(j.folder)}</span>
+    ${j.only_effect ? '<span class="tag">El job no se ha tocado</span>' : ""}<span class="imp">${[...new Set(j.changes.map(c => c.field))].map(esc).join(", ")}</span></summary>
+    <div class="body scroll"><table class="grid"><tr><th>Campo</th><th>Antes / quitado</th><th>Ahora / añadido</th></tr>${j.changes.filter(c => !g || c.group === g).map(c =>
+      `<tr><td>${esc(c.field)}</td><td>${vals(c.old)}</td><td>${vals(c.new)}</td></tr>`).join("")}</table>
+    ${j.last_change ? `<p class="muted">Último cambio en Control-M: ${esc(j.last_change)}</p>` : ""}</div></details>`).join("") || '<div class="empty">Sin cambios para estos filtros.</div>';
+}
+$("q").oninput = $("g").onchange = render; render();
+const lst = (t, a) => a.length ? `<h2>${t} (${fmt(a.length)})</h2><div class="list">${a.map(esc).join("<br>")}</div>` : "";
+const dep = d => `${d.producer} → ${d.consumer}   ${d.condition}`;
+$("rest").innerHTML = lst("Jobs añadidos", D.jobs_added) + lst("Jobs eliminados", D.jobs_removed) + lst("Cambios en folders", D.folder_changes)
+  + lst("Dependencias añadidas", D.dependencies_added.map(dep)) + lst("Dependencias eliminadas", D.dependencies_removed.map(dep));
+</script>
+</body></html>

@@ -51,6 +51,8 @@ thresholds:
   max_dates_listed: 15
   # Impacto mínimo (jobs) para marcar una dependencia externa como CRÍTICA.
   critical_external_impact: 10
+  # Impacto mínimo (jobs) para que un job aparezca en el ranking de jobs críticos.
+  critical_job_impact: 50
 
 severity_overrides: {}
 #  CTM008: INFO
