@@ -24,10 +24,17 @@ python warden.py "Complete Workspace.xml"
 | `--config` | Ruta alternativa a `controlm_rules.yaml` |
 | `--rules CTM001,CTM004` | Ejecutar solo algunas reglas |
 | `--log-level DEBUG\|INFO\|WARNING` | Nivel de log en consola (el fichero en `logs/` siempre es DEBUG) |
+| `--fail-on ALTA` | Devuelve código de salida 1 si hay hallazgos de esa severidad o superior (`ALTA`, `MEDIA`, `BAJA`, `INFO`) |
 | `--output-dir`, `--no-html`, `--no-json` | Salidas |
 
 Salidas: `report/controlm_audit_YYYYMMDD_HHMMSS.html` (filtrable, con subgrafo por hallazgo) y `.json` (estructurado),
 y `logs/controlm_audit_YYYYMMDD_HHMMSS.log`.
+
+Códigos de salida: `0` correcto · `1` hay hallazgos según `--fail-on` · `2` parámetros, configuración o XML no válidos
+(no se genera informe) · `3` auditoría incompleta porque ha fallado alguna regla (el informe lo indica arriba).
+
+Cada hallazgo tiene un **ID estable**: depende de la regla, el job (`FOLDER/JOBNAME#JOBISN`) y la condición, no del texto
+ni del número de fechas. Los ID de informes anteriores a la 1.1.0 no son comparables con los nuevos.
 
 Tests: `python -m pytest`
 
@@ -71,6 +78,7 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 | CTM016 | Planificación especial (sin criterio, caducado, meses a 0, CONFIRM, folder no ordenado) | INFO |
 | CTM017 | Planificación no verificable (UNKNOWN) | INFO |
 | CTM018 | Auto-dependencia | ALTA si es el único productor; BAJA si hay otro; INFO si encadena días |
+| CTM019 | `DOFORCEJOB` hacia un job o folder que no está en la malla | MEDIA; INFO si el folder no está en los XML, es remoto o usa variables |
 | CTM020 | Dependencia INCOND PREV/NEXT sin productor en la fecha lógica requerida | ALTA |
 
 ### Principios

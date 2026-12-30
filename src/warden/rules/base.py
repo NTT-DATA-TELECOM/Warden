@@ -34,6 +34,7 @@ RULE_NAMES = {
     "CTM016": "Planificación especial",
     "CTM017": "Planificación no verificable",
     "CTM018": "Auto-dependencia",
+    "CTM019": "DOFORCEJOB sin destino",
     "CTM020": "Incompatibilidad temporal",
 }
 

@@ -1,3 +1,3 @@
-from .xml_parser import ControlMXmlParser, parse_workspace
+from .xml_parser import ControlMXmlParser, XmlInputError, parse_workspace
 
-__all__ = ["ControlMXmlParser", "parse_workspace"]
+__all__ = ["ControlMXmlParser", "XmlInputError", "parse_workspace"]

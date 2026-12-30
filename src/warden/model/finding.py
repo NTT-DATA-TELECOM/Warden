@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import InitVar, asdict, dataclass, field
 from enum import Enum
 
 
@@ -50,10 +50,13 @@ class Finding:
     evidence: dict = field(default_factory=dict)
     subgraph: dict | None = None
     id: str = ""
+    # Qué identifica al problema (por defecto job + condición). Nunca debe incluir textos ni recuentos,
+    # para que el mismo problema conserve su ID entre exports y periodos simulados distintos.
+    identity: InitVar[str | None] = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, identity: str | None) -> None:
         if not self.id:
-            raw = f"{self.rule_id}|{self.job}|{self.condition}|{self.title}"
+            raw = f"{self.rule_id}|{identity or f'{self.job}|{self.condition}'}"
             self.id = f"{self.rule_id}-{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:10]}"
 
     @property

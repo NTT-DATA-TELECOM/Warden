@@ -1,4 +1,4 @@
-"""Reglas estructurales: CTM010, CTM011, CTM012, CTM014, CTM015, CTM016."""
+"""Reglas estructurales: CTM010, CTM011, CTM012, CTM014, CTM015, CTM016, CTM019."""
 from __future__ import annotations
 
 import re
@@ -35,7 +35,7 @@ def conditions_on_not_ok(ctx: AuditContext):
                      + ", ".join(critical) + ". Esos consumidores solo se ejecutarán cuando este job falle.")
         findings.append(ctx.finding(
             "CTM010", sev, f"{job.job_name} genera {len(conds)} condición(es) en resultado no OK", desc, key,
-            condition=conds[0].name, producers=[key],
+            condition=conds[0].name, identity=key, producers=[key],
             consumers=sorted({j for c in conds for j in ctx.graph.consumers_of(c.name) if j != key}),
             recommendation="Verificar que el comportamiento ante error es el deseado (continuar la cadena, rama de aviso...).",
             evidence={"condiciones": [c.label() for c in conds], "solo_en_error_con_consumidor": critical},
@@ -125,7 +125,7 @@ def unknown_on_codes(ctx: AuditContext):
                 "CTM014", sev, f"{job.job_name}: ON CODE='{code}' no es un estado de Control-M",
                 f"ON STMT='{a.stmt}' CODE='{code}' no coincide con OK/NOTOK ni con un COMPSTAT. Control-M lo compara "
                 f"como texto en el sysout, por lo que las acciones ({', '.join(acts) or 'ninguna'}) pueden no "
-                f"ejecutarse nunca.{hint}", key,
+                f"ejecutarse nunca.{hint}", key, identity=f"{key}|{a.stmt}|{code}",
                 condition=a.do_conditions[0].name if a.do_conditions else None,
                 recommendation="Corregir el CODE (NOTOK, OK o COMPSTAT EQ n) o confirmar que es un patrón de sysout intencionado.",
                 evidence={"stmt": a.stmt, "code": code, "acciones": acts},
@@ -142,7 +142,7 @@ def duplicated_job_names(ctx: AuditContext):
         findings.append(ctx.finding(
             "CTM015", Severity.INFO, f"JOBNAME {name} aparece {len(keys)} veces",
             "El mismo JOBNAME existe en varios jobs: " + ", ".join(keys)
-            + ". Cualquier referencia por nombre (DOFORCEJOB, condiciones, operación) es ambigua.", keys[0],
+            + ". Cualquier referencia por nombre (DOFORCEJOB, condiciones, operación) es ambigua.", keys[0], identity=name,
             producers=keys, recommendation="Confirmar que es intencionado (p.ej. variante laborable / festivo).",
         ))
     return findings
@@ -183,4 +183,50 @@ def special_scheduling(ctx: AuditContext):
             key, recommendation="Confirmar si es un job obsoleto, de ejecución manual o pendiente de reactivar.",
             evidence={"motivos": reasons, "sucesores": len(succ)},
         ))
+    return findings
+
+@rule("CTM019")
+def force_job_without_target(ctx: AuditContext):
+    """DOFORCEJOB que apunta a un job o folder que no está en la malla."""
+    findings = []
+    by_name = ctx.ws.jobs_by_name()
+    for key, job in ctx.ws.jobs.items():
+        if ctx.excluded(key, "CTM019"):
+            continue
+        missing: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for action, fj in job.force_jobs:
+            if not ctx.ws.find_jobs(fj.table, fj.name):
+                missing[(fj.table, fj.name)].append(f"ON {action.code}")
+        for (table, name), codes in missing.items():
+            remote = any((f.remote or "N").strip().upper() in ("Y", "1") for _, f in job.force_jobs
+                         if (f.table, f.name) == (table, name))
+            subfolders = [f for f in ctx.ws.folders if f.startswith(f"{table}/")]
+            whole_folder = name in ("*", "")
+            if any(whole_folder or ctx.ws.find_jobs(f, name) for f in subfolders):
+                continue   # el destino existe dentro de un SUB_FOLDER
+            others = by_name.get(name, [])
+            status = None
+            if remote or "%%" in table + name:
+                sev, status = Severity.INFO, "UNKNOWN"
+                why = ("El destino está en otro Control-M (REMOTE)." if remote else
+                       "El destino usa variables que se resuelven en ejecución.") + " No verificable con la información disponible."
+            elif table not in ctx.ws.folders:
+                sev, status = Severity.INFO, "NO VERIFICABLE DESDE ESTA MALLA"
+                why = f"El folder {table} no está en los XML analizados, por lo que no puede comprobarse si el destino existe."
+            elif whole_folder:
+                sev, why = Severity.MEDIA, f"El folder {table} está en la malla pero no contiene ningún job."
+            else:
+                sev, why = Severity.MEDIA, (f"El folder {table} está en la malla pero no contiene ningún job {name}: "
+                                            "la orden no tendrá efecto y ese proceso no se lanzará.")
+            if others and not whole_folder:
+                why += " Existe un job con ese nombre en: " + ", ".join(ctx.label(k) for k in others[:3]) + "."
+            target = f"{table}/{name}"
+            findings.append(ctx.finding(
+                "CTM019", sev, f"{job.job_name} fuerza {target}, que no está en la malla",
+                f"DOFORCEJOB ({', '.join(codes)}) hacia {target}. {why}", key, identity=f"{key}|{target}", status=status,
+                recommendation="Comprobar si el job se eliminó o renombró y, en ese caso, corregir o quitar el DOFORCEJOB. "
+                               "Si está en otra malla, incluir su XML en la auditoría.",
+                evidence={"folder_destino": table, "job_destino": name, "acciones": codes,
+                          "mismo_nombre_en_otro_folder": others},
+            ))
     return findings

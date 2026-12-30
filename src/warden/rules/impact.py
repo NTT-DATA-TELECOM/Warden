@@ -92,7 +92,7 @@ def consolidate(ctx: AuditContext, findings: list[Finding]) -> list[Finding]:
             f"CAUSA RAÍZ: {cause} ({f.rule_id} — {f.title}).\n"
             f"Si la causa no se corrige, quedan potencialmente bloqueados {len(f.direct_impact)} jobs directamente y "
             f"{len(f.indirect_impact)} indirectamente (total {f.total_impact}).",
-            f.job, condition=f.condition, root_cause=cause, is_root_cause=False,
+            f.job, identity=f.id, condition=f.condition, root_cause=cause, is_root_cause=False,
             direct_impact=f.direct_impact, indirect_impact=f.indirect_impact,
             related_findings=[f.id], recommendation=f"Corregir la causa raíz ({f.id}); el resto se resolverá en cascada.",
             dates=f.dates, dates_total=f.dates_total, evidence={"causa": f.id},

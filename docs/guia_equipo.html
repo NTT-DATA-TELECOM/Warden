@@ -141,7 +141,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
   </li>
   <li><strong>Comprueba que funciona</strong>
     <div class="cmd"><pre>python -m pytest -q</pre><button type="button">Copiar</button></div>
-    Debe terminar con <code>51 passed</code>.
+    Debe terminar con <code>89 passed</code>.
   </li>
 </ol>
 
@@ -168,6 +168,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
     <tr><td><code>--rules CTM001,CTM004</code></td><td>Ejecuta solo algunas reglas.</td></tr>
     <tr><td><code>--config ruta.yaml</code></td><td>Usa otra configuración de reglas.</td></tr>
     <tr><td><code>--log-level DEBUG</code></td><td>Muestra más detalle en consola. El fichero de <code>logs/</code> siempre guarda el detalle completo.</td></tr>
+    <tr><td><code>--fail-on ALTA</code></td><td>Devuelve código de salida 1 si hay hallazgos de esa severidad o superior. Sirve para automatizar.</td></tr>
     <tr><td><code>--output-dir carpeta</code></td><td>Guarda los informes en otra carpeta.</td></tr>
     <tr><td>Varios XML</td><td><code>python warden.py a.xml b.xml</code> los analiza como una sola malla.</td></tr>
   </tbody>

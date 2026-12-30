@@ -86,6 +86,7 @@ def incond_without_producer(ctx: AuditContext):
                         "como dependencia externa ni excluida.")
             findings.append(ctx.finding(
                 "CTM001", sev, f"{job.job_name} espera {cond}, que nadie genera", desc, consumer,
+                identity=f"{consumer}|{cond}|{inc.odate}",
                 condition=cond, consumers=[consumer], recommendation=rec, evidence=evidence,
                 is_root_cause=blocking, root_jobs=[consumer] if blocking else [],
             ))
@@ -123,7 +124,7 @@ def outcond_without_consumer(ctx: AuditContext):
             desc += ("\nEl nombre de estas condiciones indica un consumidor que SÍ existe en la malla pero no la "
                      "espera (posible INCOND eliminada o renombrada):\n" + "\n".join(broken[:10]))
         findings.append(ctx.finding(
-            "CTM008", sev, f"{ctx.job(key).job_name}: {len(names)} OUTCOND sin consumidor", desc, key,
+            "CTM008", sev, f"{ctx.job(key).job_name}: {len(names)} OUTCOND sin consumidor", desc, key, identity=key,
             condition=", ".join(names[:5]) + (" ..." if len(names) > 5 else ""), producers=[key],
             recommendation="Confirmar si el consumidor está en otra malla. Si la condición es obsoleta, eliminarla "
                            "para evitar acumulación de condiciones.",
@@ -170,7 +171,7 @@ def suspicious_deletions(ctx: AuditContext):
                 "CTM013", Severity.MEDIA, f"{job.job_name} borra condiciones que esperan otros jobs",
                 "El job elimina (OUTCOND -) condiciones que no espera y que otros jobs consumen. Si se ejecuta antes "
                 "que ellos, quedarán esperando una condición ya borrada:\n" + "\n".join(lines), key,
-                condition=others_consume[0][0].name,
+                condition=others_consume[0][0].name, identity=f"{key}|borra_ajenas",
                 consumers=sorted({o for _, other in others_consume for o in other}),
                 recommendation="Comprobar que el borrado es intencionado (p.ej. reseteo de cadena) y que no puede "
                                "adelantarse al consumidor. Normalmente cada consumidor borra su propia INCOND.",
@@ -181,7 +182,7 @@ def suspicious_deletions(ctx: AuditContext):
                 "CTM013", Severity.MEDIA, f"{job.job_name} añade y borra la misma condición",
                 "El job contiene OUTCOND '+' y '-' de la misma condición y fecha: "
                 + ", ".join(c.name for c in add_and_delete) + ". El resultado depende del orden de proceso.", key,
-                condition=add_and_delete[0].name, recommendation="Eliminar la entrada contradictoria.",
+                condition=add_and_delete[0].name, identity=f"{key}|anade_y_borra", recommendation="Eliminar la entrada contradictoria.",
                 evidence={"condiciones": [c.label() for c in add_and_delete]},
             ))
         if odate_mismatch:
@@ -189,14 +190,14 @@ def suspicious_deletions(ctx: AuditContext):
                 "CTM013", Severity.BAJA, f"{job.job_name} borra su INCOND con otra ODATE",
                 "Borra condiciones que espera, pero con distinta fecha que la INCOND: "
                 + ", ".join(c.label() for c in odate_mismatch) + ". La condición esperada puede permanecer.", key,
-                condition=odate_mismatch[0].name, recommendation="Alinear la ODATE del borrado con la de la INCOND.",
+                condition=odate_mismatch[0].name, identity=f"{key}|otra_odate", recommendation="Alinear la ODATE del borrado con la de la INCOND.",
             ))
         if unknown_cond:
             findings.append(ctx.finding(
                 "CTM013", Severity.INFO, f"{job.job_name} borra condiciones que nadie genera ni espera",
                 "Borrados de condiciones inexistentes en la malla (posibles restos de renombrados o externas): "
                 + ", ".join(c.label() for c in unknown_cond[:8]), key,
-                condition=unknown_cond[0].name, recommendation="Revisar si son obsoletas.",
+                condition=unknown_cond[0].name, identity=f"{key}|inexistentes", recommendation="Revisar si son obsoletas.",
             ))
     return findings
 

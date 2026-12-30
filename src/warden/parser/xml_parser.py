@@ -71,6 +71,10 @@ def _parse_schedule(a: dict[str, str]) -> Schedule:
     )
 
 
+class XmlInputError(Exception):
+    """El fichero no puede leerse como un export de Control-M."""
+
+
 class ControlMXmlParser:
     def __init__(self) -> None:
         self.workspace = ControlMWorkspace()
@@ -86,7 +90,12 @@ class ControlMXmlParser:
     def parse_file(self, path: str | Path) -> None:
         path = Path(path)
         log.info("Leyendo %s", path)
-        root = ET.parse(path).getroot()
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as exc:
+            raise XmlInputError(f"{path}: XML mal formado o incompleto ({exc})") from exc
+        except (OSError, ValueError, LookupError) as exc:   # permisos, carpeta, codificación...
+            raise XmlInputError(f"{path}: no se puede leer ({exc})") from exc
         self.workspace.source_files.append(str(path))
         for el in root.iter():
             self._tags[_local(el.tag)] += 1

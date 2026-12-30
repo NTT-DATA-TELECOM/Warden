@@ -44,6 +44,7 @@ def build_payload(result: AuditResult, generated_at: datetime) -> dict:
         "summary": build_summary(result),
         "rules": RULE_NAMES,
         "timings_seconds": {k: round(v, 3) for k, v in result.timings.items()},
+        "complete": not result.rule_errors,
         "rule_errors": result.rule_errors,
         "parse_warnings": ws.parse_warnings,
         "folders": [

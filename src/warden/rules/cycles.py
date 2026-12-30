@@ -43,8 +43,10 @@ def cycles(ctx: AuditContext):
         members = set(scc)
         if all(ctx.excluded(m, "CTM004") for m in members):
             continue
+        # Subgrafo en orden fijo: el orden de un set varía entre ejecuciones y cambiaría el ciclo mostrado.
+        sub = nx.DiGraph(sorted(h.subgraph(members).edges()))
         try:
-            cycle = [u for u, _ in nx.find_cycle(h.subgraph(members))]
+            cycle = [u for u, _ in nx.find_cycle(sub, source=min(members))]
         except nx.NetworkXNoCycle:
             cycle = sorted(members)
         has_exit, exits = _cycle_has_exit(ctx, members)
@@ -63,6 +65,7 @@ def cycles(ctx: AuditContext):
                     "genera otro miembro del ciclo; ninguno puede arrancar.")
         first = sorted(members)[0]
         f = ctx.finding("CTM004", sev, f"Ciclo entre {len(members)} jobs", desc, first,
+                        identity="|".join(sorted(members)),
                         condition=", ".join(dict.fromkeys(conds)), producers=sorted(members), consumers=sorted(members),
                         recommendation="Revisar las INCOND/OUTCOND del ciclo y eliminar la dependencia inversa.",
                         is_root_cause=not has_exit, root_jobs=sorted(members) if not has_exit else [],

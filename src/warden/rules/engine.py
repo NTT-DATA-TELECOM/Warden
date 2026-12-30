@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -25,6 +26,15 @@ class AuditResult:
     findings: list[Finding]
     timings: dict[str, float] = field(default_factory=dict)
     rule_errors: dict[str, str] = field(default_factory=dict)
+
+
+def _ensure_unique_ids(findings: list[Finding]) -> None:
+    """Dos problemas con la misma identidad (p.ej. una INCOND repetida) reciben sufijo -2, -3..."""
+    seen: Counter[str] = Counter()
+    for f in findings:
+        seen[f.id] += 1
+        if seen[f.id] > 1:
+            f.id = f"{f.id}-{seen[f.id]}"
 
 
 class AuditEngine:
@@ -58,6 +68,7 @@ class AuditEngine:
             log.info("%s %-40s %4d hallazgos (%.2fs)", rid, name, len(res), timings[rid])
             findings.extend(res)
 
+        _ensure_unique_ids(findings)
         t = time.perf_counter()
         findings = consolidate(ctx, findings)
         timings["impact"] = time.perf_counter() - t

@@ -23,3 +23,10 @@ def test_prev_edge_does_not_form_cycle(audit):
     # B espera la condición de A del día anterior: encadena días, no es un interbloqueo.
     r = audit(xml(job("A", ins=["B-A"], outs=["A-B"]), job("B", ins=[("A-B", "PREV")], outs=["B-A"])))
     assert not by_rule(r, "CTM004")
+
+
+def test_cycle_description_is_deterministic(audit):
+    r = audit(xml(job("C", ins=["B-C"], outs=["C-A"], isn=3), job("B", ins=["A-B"], outs=["B-C"], isn=2),
+                  job("A", ins=["C-A"], outs=["A-B"], isn=1)))
+    f, = by_rule(r, "CTM004")
+    assert f.evidence["ciclo"] == ["A [F1]", "B [F1]", "C [F1]"]

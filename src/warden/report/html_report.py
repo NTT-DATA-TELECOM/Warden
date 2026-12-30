@@ -40,10 +40,12 @@ def write_html(result: AuditResult, path: Path, generated_at: datetime) -> Path:
         "sim": {"start": result.simulator.start.isoformat(), "end": result.simulator.end.isoformat(),
                 "days": result.simulator.days},
         "rules": RULE_NAMES,
+        "rule_errors": result.rule_errors,
+        "parse_warnings": result.workspace.parse_warnings,
         "findings": [_finding_view(result, f) for f in result.findings],
     }
     payload = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")
-    content = _TEMPLATE.replace("__DATA__", payload).replace("__TITLE__", html.escape("controlM-tool · Control-M Mesh Audit"))
+    content = _TEMPLATE.replace("__DATA__", payload).replace("__TITLE__", html.escape("Warden · Control-M Mesh Audit"))
     path.write_text(content, encoding="utf-8")
     return path
 
@@ -62,6 +64,8 @@ _TEMPLATE = r"""<!doctype html>
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 header{padding:24px 28px 8px}h1{margin:0;font-size:22px;letter-spacing:.04em}
 .sub{color:var(--muted);font-size:13px;margin-top:4px}
+.alert{margin:12px 28px 0;padding:10px 14px;border:1px solid var(--media);border-left-width:4px;border-radius:8px;background:var(--card)}
+.alert.err{border-color:var(--alta)}.alert ul{margin:6px 0 0;padding-left:18px;max-height:160px;overflow:auto;word-break:break-word}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;padding:14px 28px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpi span{color:var(--muted);font-size:12px}
@@ -92,6 +96,7 @@ svg text{font:11px system-ui,sans-serif;fill:var(--ink)}
 </head>
 <body>
 <header><h1>CONTROL-M MESH AUDIT</h1><div class="sub" id="sub"></div></header>
+<section id="alerts"></section>
 <section class="kpis" id="kpis"></section>
 <section class="filters">
   <select id="fSev"><option value="">Severidad: todas</option></select>
@@ -113,6 +118,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const S = D.summary;
 document.getElementById("sub").textContent =
   `${D.files.join(", ")} · simulación ${D.sim.start} → ${D.sim.end} (${D.sim.days} días) · generado ${D.generated}`;
+const items = a => `<ul>${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+const errs = Object.entries(D.rule_errors).map(([r,e])=>`${r} — ${D.rules[r]||""}: ${e}`);
+document.getElementById("alerts").innerHTML =
+  (errs.length ? `<div class="alert err" role="alert"><b>Auditoría incompleta.</b> Han fallado ${errs.length} regla(s) y faltan sus hallazgos:${items(errs)}</div>` : "") +
+  (D.parse_warnings.length ? `<details class="alert"><summary>${D.parse_warnings.length} aviso(s) al leer el XML: hay elementos que no se han analizado</summary>${items(D.parse_warnings)}</details>` : "");
 const kpis = [["Jobs analizados",S.jobs],["Folders",S.folders],["Dependencias",S.dependencies],
   ["Dependencias externas",S.external_dependencies],["🔴 Errores ALTA",S.severity.ALTA,"alta"],
   ["Causas raíz ALTA",S.root_causes_alta,"alta"],["🟠 Avisos MEDIA",S.severity.MEDIA,"media"],
