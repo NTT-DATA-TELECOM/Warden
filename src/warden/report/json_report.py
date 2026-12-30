@@ -11,6 +11,8 @@ from .. import __version__
 from ..analysis.accepted import AcceptedReport, pending_causes
 from ..analysis.criticality import critical_jobs, job_impacts
 from ..analysis.cross_mesh import analyse_meshes
+from ..analysis.redundant import redundant_dependencies
+from ..analysis.resources import shared_resources
 from ..model import Severity
 from ..rules import RULE_NAMES, AuditResult
 
@@ -22,7 +24,7 @@ def build_summary(result: AuditResult) -> dict:
     ext_conds = {c for c in g.consumers if result.config.is_external(c) and not g.producers.get(c)}
     root_alta = [f for f in result.findings if f.severity == Severity.ALTA and f.is_root_cause]
     return {
-        "jobs": len(ws.jobs),
+        "jobs": ws.real_jobs,
         "folders": len(ws.folders),
         "dependencies": len(g.dependencies),
         "graph_edges": g.g.number_of_edges(),
@@ -43,7 +45,8 @@ def _acceptances(items) -> list[dict]:
     return [{**asdict(a), "expires": a.expires.isoformat()} for a in items]
 
 
-def build_payload(result: AuditResult, generated_at: datetime, accepted: AcceptedReport | None = None) -> dict:
+def build_payload(result: AuditResult, generated_at: datetime, accepted: AcceptedReport | None = None,
+                  history: dict | None = None) -> dict:
     accepted = accepted or AcceptedReport()
     impacts = job_impacts(result)
     result.job_impacts = impacts   # lo reutiliza el informe HTML
@@ -74,6 +77,9 @@ def build_payload(result: AuditResult, generated_at: datetime, accepted: Accepte
              "failure_reactions": i.reactions, "unattended": i.unattended}
             for i in critical_jobs(result, impacts)
         ],
+        "history": history,
+        "redundant_dependencies": redundant_dependencies(result),
+        "resources": shared_resources(result),
         "cross_mesh": asdict(analyse_meshes(result)),
         "findings": [f.to_dict() for f in result.findings],
     }

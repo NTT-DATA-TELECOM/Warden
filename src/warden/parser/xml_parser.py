@@ -6,13 +6,18 @@ Soporta DEFTABLE con FOLDER / SMART_FOLDER / TABLE / SMART_TABLE y SUB_FOLDER an
 from __future__ import annotations
 
 import logging
+import re
 import xml.etree.ElementTree as ET
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from ..model import (
     MONTH_ATTRS, Condition, ConditionalAction, ConditionRole, ControlMFolder, ControlMJob,
     ControlMWorkspace, ForceJob, Schedule,
+)
+from ..model.job import (
+    FOLDER_START_PREFIX,
 )
 
 log = logging.getLogger(__name__)
@@ -83,8 +88,9 @@ class ControlMXmlParser:
     def parse_files(self, paths: list[str | Path]) -> ControlMWorkspace:
         for p in paths:
             self.parse_file(p)
+        self._add_folder_nodes()
         self.workspace.tag_counts = dict(self._tags)
-        log.info("Parseo completo: %d folders, %d jobs", len(self.workspace.folders), len(self.workspace.jobs))
+        log.info("Parseo completo: %d folders, %d jobs", len(self.workspace.folders), self.workspace.real_jobs)
         return self.workspace
 
     def parse_file(self, path: str | Path) -> None:
@@ -97,6 +103,7 @@ class ControlMXmlParser:
         except (OSError, ValueError, LookupError) as exc:   # permisos, carpeta, codificación...
             raise XmlInputError(f"{path}: no se puede leer ({exc})") from exc
         self.workspace.source_files.append(str(path))
+        self._read_export_date(path)
         for el in root.iter():
             self._tags[_local(el.tag)] += 1
         if _local(root.tag) in FOLDER_TAGS:
@@ -107,6 +114,46 @@ class ControlMXmlParser:
                     self._parse_folder(child, str(path))
                 else:
                     self._warn(f"{path.name}: etiqueta de primer nivel no soportada <{_local(child.tag)}>")
+
+    def _read_export_date(self, path: Path) -> None:
+        with path.open("rb") as fh:
+            m = re.search(rb"Exported at (\d\d-\d\d-\d{4} \d\d:\d\d:\d\d)", fh.read(1000))
+        if m:
+            try:
+                self.workspace.exported_at[str(path)] = datetime.strptime(m.group(1).decode(), "%d-%m-%Y %H:%M:%S")
+            except ValueError:
+                pass
+
+    def _add_folder_nodes(self) -> None:
+        """Representa las condiciones de folder con un job sintético de inicio y otro de fin.
+
+        El de inicio espera las INCOND del folder y todos sus jobs lo esperan a él; el de fin genera las
+        OUTCOND cuando terminan todos sus jobs. Se planifican los días en que se ordena algún job del folder.
+        """
+        ws = self.workspace
+        for f in ws.folders.values():
+            members = [k for k, j in ws.jobs.items()
+                       if not j.synthetic and (j.folder == f.name or j.folder.startswith(f"{f.name}/"))]
+            if not members or not (f.in_conditions or f.out_conditions):
+                continue
+            for conds, what in ((f.in_conditions, "inicio"), (f.out_conditions, "fin")):
+                if not conds:
+                    continue
+                key = f"{f.name}/({what} del folder)#0"
+                node = ControlMJob(key=key, job_name=f"{f.name} ({what} del folder)", job_isn=None, folder=f.name,
+                                   application=f.attributes.get("APPLICATION"), sub_application=f.attributes.get("SUB_APPLICATION"),
+                                   task_type="Folder", schedule=Schedule(), source_file=f.source_file, synthetic=True)
+                if what == "inicio":
+                    started = FOLDER_START_PREFIX + f.name
+                    node.in_conditions = list(conds)
+                    node.out_conditions = [Condition(started, ConditionRole.OUT, "ODAT", sign="+")]
+                    for k in members:
+                        ws.jobs[k].in_conditions.append(Condition(started, ConditionRole.IN, "ODAT", and_or="A"))
+                else:
+                    node.out_conditions = list(conds)
+                    ws.folder_ends.add(key)
+                ws.jobs[key] = node
+                ws.folder_members[key] = members
 
     def _warn(self, msg: str) -> None:
         log.warning(msg)
@@ -136,10 +183,24 @@ class ControlMXmlParser:
                 self._parse_job(child, folder, source)
             elif tag in SUB_FOLDER_TAGS:
                 self._parse_folder(child, source, parent=full_name)
-            elif tag in ("INCOND", "OUTCOND", "ON", "VARIABLE", "SHOUT", "RULE_BASED_CALENDARS"):
+            elif tag == "INCOND":
+                folder.in_conditions.append(self._in_condition(child.attrib))
+            elif tag == "OUTCOND":
+                folder.out_conditions.append(self._out_condition(child.attrib))
+            elif tag == "ON":
+                self._warn(f"Folder {full_name}: acciones ON a nivel de folder no evaluadas")
+            elif tag in ("VARIABLE", "SHOUT", "RULE_BASED_CALENDAR", "RULE_BASED_CALENDARS"):
                 log.debug("Elemento %s a nivel de folder %s (no evaluado)", tag, full_name)
             else:
                 self._warn(f"Folder {full_name}: etiqueta no soportada <{tag}>")
+
+    @staticmethod
+    def _in_condition(c: dict[str, str]) -> Condition:
+        return Condition(c.get("NAME", ""), ConditionRole.IN, c.get("ODATE") or "ODAT", and_or=(c.get("AND_OR") or "A").upper())
+
+    @staticmethod
+    def _out_condition(c: dict[str, str]) -> Condition:
+        return Condition(c.get("NAME", ""), ConditionRole.OUT, c.get("ODATE") or "ODAT", sign=c.get("SIGN") or "+")
 
     def _parse_job(self, el: ET.Element, folder: ControlMFolder, source: str) -> None:
         a = dict(el.attrib)
@@ -168,11 +229,9 @@ class ControlMXmlParser:
             tag = _local(child.tag)
             c = child.attrib
             if tag == "INCOND":
-                job.in_conditions.append(Condition(c.get("NAME", ""), ConditionRole.IN, c.get("ODATE") or "ODAT",
-                                                   and_or=(c.get("AND_OR") or "A").upper()))
+                job.in_conditions.append(self._in_condition(c))
             elif tag == "OUTCOND":
-                job.out_conditions.append(Condition(c.get("NAME", ""), ConditionRole.OUT, c.get("ODATE") or "ODAT",
-                                                    sign=c.get("SIGN") or "+"))
+                job.out_conditions.append(self._out_condition(c))
             elif tag == "ON":
                 job.conditional_actions.append(self._parse_on(child))
             elif tag == "VARIABLE":
@@ -183,6 +242,8 @@ class ControlMXmlParser:
                 job.controls.append(dict(c))
             else:
                 job.other_elements.append({"type": tag, **c})
+                if tag == "RULE_BASED_CALENDARS" and c.get("NAME"):
+                    job.schedule.rule_calendars.append(c["NAME"])
                 if tag not in KNOWN_JOB_CHILDREN:
                     self._warn(f"Job {key}: etiqueta no soportada <{tag}>")
         folder.job_keys.append(key)

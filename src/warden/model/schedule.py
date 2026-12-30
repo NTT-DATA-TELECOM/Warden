@@ -39,6 +39,7 @@ class Schedule:
     shift: str | None = None
     shift_num: str | None = None
     rbc_relationship: str | None = None
+    rule_calendars: list[str] = field(default_factory=list)   # RULE_BASED_CALENDARS: su definición no va en el job
     time_from: str | None = None
     time_to: str | None = None
     max_wait: int | None = None
@@ -54,11 +55,7 @@ class Schedule:
 
     @property
     def has_criteria(self) -> bool:
-        return bool(self.days or self.weekdays or self.date)
-
-    @property
-    def uses_calendars(self) -> bool:
-        return bool(self.days_cal or self.weeks_cal or self.conf_cal)
+        return bool(self.days or self.weekdays or self.date or self.days_cal or self.weeks_cal or self.rule_calendars)
 
     def months_label(self) -> str:
         flags = [self.months.get(i) for i in range(1, 13)]
@@ -83,6 +80,8 @@ class Schedule:
                              ("ACTIVE_FROM", self.active_from), ("ACTIVE_TILL", self.active_till)):
             if value:
                 parts.append(f"{label}={value}")
+        if self.rule_calendars:
+            parts.append(f"RBC={','.join(self.rule_calendars)} ({self.rbc_relationship or 'O'})")
         if self.time_from or self.time_to:
             parts.append(f"ventana={self.time_from or '----'}-{self.time_to or '----'}")
         if self.max_wait is not None:

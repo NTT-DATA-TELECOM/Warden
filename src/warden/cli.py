@@ -13,11 +13,13 @@ import yaml
 
 from .analysis.accepted import AcceptedError, AcceptedReport, apply_accepted, load_accepted, pending_causes
 from .analysis.diff import align_keys, compare
+from .analysis.history import update_history
 from .analysis.whatif import FAIL, REMOVE, TargetError, simulate
 from .config import AuditConfig, load_config
 from .model import ControlMWorkspace, Finding, Severity
 from .parser import XmlInputError, parse_workspace
 from .report.diff_report import write_diff_html, write_diff_json
+from .report.excel_report import write_csv, write_excel
 from .report.html_report import write_html
 from .report.json_report import build_payload, build_summary, write_json
 from .rules import RULE_NAMES, RULES, AuditEngine, AuditResult
@@ -112,6 +114,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         p.add_argument("xml", nargs="+", help="Uno o varios XML exportados desde Control-M")
         p.add_argument("--rules", default=None, help="Lista de reglas a ejecutar separadas por coma (p.ej. CTM001,CTM004)")
         _add_common(p)
+        p.add_argument("--excel", action="store_true", help="Genera también un Excel para repartir y seguir las correcciones")
+        p.add_argument("--csv", action="store_true", help="Genera también un CSV con todos los hallazgos")
+        p.add_argument("--no-history", action="store_true", help="No guarda esta auditoría en el histórico")
         _add_outputs(p, "Devuelve código de salida 1 si hay hallazgos sin aceptar de esta severidad o superior")
     args = p.parse_args(argv)
     args.command = command
@@ -206,13 +211,21 @@ def _audit(args: argparse.Namespace, now: datetime, stamp: str, log_file: Path) 
     if rules or result.rule_errors:
         acc.not_found.clear()   # con reglas sin ejecutar no puede saberse si el hallazgo ha desaparecido
 
+    # El histórico solo tiene sentido con todas las reglas: si faltan, parecería que se han resuelto problemas.
+    history = None
+    if not rules and not result.rule_errors:
+        history = update_history(result, args.output_dir, now, save=not args.no_history)
     outputs = []
-    if not (args.no_json and args.no_html):
-        payload = build_payload(result, now, acc)
+    if not (args.no_json and args.no_html) or args.excel or args.csv:
+        payload = build_payload(result, now, acc, history)
         if not args.no_json:
             outputs.append(write_json(payload, args.output_dir / f"controlm_audit_{stamp}.json"))
         if not args.no_html:
             outputs.append(write_html(result, payload, args.output_dir / f"controlm_audit_{stamp}.html", now))
+        if args.excel:
+            outputs.append(write_excel(result, payload, args.output_dir / f"controlm_audit_{stamp}.xlsx"))
+        if args.csv:
+            outputs.append(write_csv(result, args.output_dir / f"controlm_audit_{stamp}.csv"))
 
     s = build_summary(result)
     elapsed = time.perf_counter() - t0
@@ -228,6 +241,10 @@ def _audit(args: argparse.Namespace, now: datetime, stamp: str, log_file: Path) 
         f"  ALTA: {sev['ALTA']}  (causas raíz: {len(pending_causes(result))})   MEDIA: {sev['MEDIA']}   BAJA: {sev['BAJA']}   INFO: {sev['INFO']}",
     ]
     lines += _accepted_lines(s["accepted"], acc)
+    last = history["points"][-1] if history else {"new": None}
+    if last["new"] is not None:
+        lines.append(f"  Desde el export anterior ({history['points'][-2]['export_date'][:10]}): "
+                     f"{len(last['new'])} hallazgos nuevos, {len(last['resolved'])} resueltos")
     lines += [f"  Tiempo: {elapsed:.1f}s", *_error_lines(result)]
     if ws.parse_warnings:
         lines.append(f"  Avisos de lectura del XML: {len(ws.parse_warnings)} (detalle en el informe y en el log)")

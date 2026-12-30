@@ -67,9 +67,10 @@ class ScheduleSimulator:
         for key, job in self.ws.jobs.items():
             s = job.schedule
             sig = (s.days, s.weekdays, s.days_and_or, tuple(sorted(s.months.items())), s.date, s.active_from,
-                   s.active_till, s.days_cal, s.weeks_cal, s.conf_cal)
+                   s.active_till, s.days_cal, s.weeks_cal, s.conf_cal, s.shift, s.rbc_relationship,
+                   tuple(s.rule_calendars))
             if sig not in cache:
-                comp = CompiledSchedule(s)
+                comp = CompiledSchedule(s, self.config)
                 states, reasons = [], set()
                 for d in self._ext_dates():
                     st, why = comp.evaluate(d)
@@ -118,6 +119,10 @@ class ScheduleSimulator:
                         changed = True
             if not changed:
                 break
+        # Inicio y fin de folder: existen los días en que se ordena alguno de sus jobs.
+        for node, members in self.ws.folder_members.items():
+            self.states[node] = [best_state(*(self.states[m][i] for m in members)) for i in range(self.n_ext)]
+            self.reasons[node] = "se ordena cuando lo hace alguno de los jobs del folder"
         log.info("Simulación %s..%s (%d días) calculada para %d jobs", self.start, self.end, self.days, len(self.states))
 
     # ------------------------------------------------------------------ query
@@ -159,7 +164,7 @@ class ScheduleSimulator:
             return self._neighbour_cache[ck]
         comp = self._compiled[key]
         result: date | None = None
-        if comp.static_unknown:
+        if comp.uncertain:
             result = None
         elif not comp.s.has_criteria:
             result = d + timedelta(days=step)

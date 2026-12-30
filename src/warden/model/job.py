@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from .condition import Condition
 from .schedule import Schedule
@@ -30,6 +31,10 @@ class ConditionalAction:
     other_actions: list[dict] = field(default_factory=list)      # DOMAIL, DOSHOUT, desconocidas
 
 
+# Condición interna que une el arranque de un folder con sus jobs (INCOND a nivel de folder).
+FOLDER_START_PREFIX = "[folder iniciado] "
+
+
 @dataclass
 class ControlMJob:
     key: str
@@ -53,6 +58,7 @@ class ControlMJob:
     variables: dict[str, str] = field(default_factory=dict)
     attributes: dict[str, str] = field(default_factory=dict)
     source_file: str | None = None
+    synthetic: bool = False      # representa el inicio o el fin de un folder, no es un job real
 
     # Accesos directos solicitados en la especificación
     @property
@@ -101,11 +107,12 @@ class ControlMJob:
         conds = self.in_conditions
         ors = [c for c in conds if (c.and_or or "A").upper() == "O"]
         ands = [c for c in conds if (c.and_or or "A").upper() != "O"]
+        own_ands = [c for c in ands if not c.name.startswith(FOLDER_START_PREFIX)]
         has_parenthesis = any(c.name.startswith("(") or c.name.endswith(")") for c in conds)
         groups = [[c] for c in ands]
         if ors:
             groups.append(ors)
-        ambiguous = has_parenthesis or bool(ors and ands)
+        ambiguous = has_parenthesis or bool(ors and own_ands)
         return groups, ambiguous
 
 
@@ -118,6 +125,8 @@ class ControlMFolder:
     version: str | None = None
     attributes: dict[str, str] = field(default_factory=dict)
     job_keys: list[str] = field(default_factory=list)
+    in_conditions: list[Condition] = field(default_factory=list)     # el folder no arranca sin ellas
+    out_conditions: list[Condition] = field(default_factory=list)    # se generan al terminar todos sus jobs
     source_file: str | None = None
 
     @property
@@ -133,6 +142,13 @@ class ControlMWorkspace:
     source_files: list[str] = field(default_factory=list)
     parse_warnings: list[str] = field(default_factory=list)
     tag_counts: dict[str, int] = field(default_factory=dict)
+    exported_at: dict[str, datetime] = field(default_factory=dict)       # fichero -> fecha de exportación
+    folder_members: dict[str, list[str]] = field(default_factory=dict)   # job sintético -> jobs del folder
+    folder_ends: set[str] = field(default_factory=set)                   # sintéticos que esperan a todo el folder
+
+    @property
+    def real_jobs(self) -> int:
+        return len(self.jobs) - len(self.folder_members)
 
     def jobs_by_name(self) -> dict[str, list[str]]:
         index: dict[str, list[str]] = {}

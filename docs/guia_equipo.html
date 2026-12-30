@@ -141,7 +141,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
   </li>
   <li><strong>Comprueba que funciona</strong>
     <div class="cmd"><pre>python -m pytest -q</pre><button type="button">Copiar</button></div>
-    Debe terminar con <code>127 passed</code>.
+    Debe terminar con <code>164 passed</code>.
   </li>
 </ol>
 
@@ -169,6 +169,8 @@ cd Warden</pre><button type="button">Copiar</button></div>
     <tr><td><code>--config ruta.yaml</code></td><td>Usa otra configuración de reglas.</td></tr>
     <tr><td><code>--log-level DEBUG</code></td><td>Muestra más detalle en consola. El fichero de <code>logs/</code> siempre guarda el detalle completo.</td></tr>
     <tr><td><code>--fail-on ALTA</code></td><td>Devuelve código de salida 1 si hay hallazgos de esa severidad o superior. Sirve para automatizar.</td></tr>
+    <tr><td><code>--excel</code></td><td>Genera también un Excel con columnas de estado, responsable y comentario, para repartir las correcciones. Con <code>--csv</code>, un CSV.</td></tr>
+    <tr><td><code>--no-history</code></td><td>No guarda esta auditoría en la evolución. Útil para pruebas.</td></tr>
     <tr><td><code>--output-dir carpeta</code></td><td>Guarda los informes en otra carpeta.</td></tr>
     <tr><td>Varios XML</td><td><code>python warden.py a.xml b.xml</code> los analiza como una sola malla.</td></tr>
   </tbody>
@@ -177,6 +179,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
 <h3>Ficheros que genera</h3>
 <div class="tree">report/controlm_audit_AAAAMMDD_HHMMSS.html   informe para revisar (se abre con doble clic)
 report/controlm_audit_AAAAMMDD_HHMMSS.json   mismos datos, para automatizar
+report/warden_history.json                   evolución entre exports (no lo borres)
 logs/controlm_audit_AAAAMMDD_HHMMSS.log      traza de la ejecución</div>
 
 <h3>Comparar dos exports</h3>
@@ -189,17 +192,24 @@ logs/controlm_audit_AAAAMMDD_HHMMSS.log      traza de la ejecución</div>
 <p>Abre el hallazgo en el informe, pulsa <strong>Copiar entrada para aceptarlo</strong> y pégala en <code>config/accepted_findings.yaml</code>, debajo de <code>accepted:</code> (quita los corchetes <code>[]</code> la primera vez). Completa el motivo, el responsable y la fecha de caducidad. Hasta esa fecha no contará como pendiente.</p>
 
 <h2 id="informe">Leer el informe</h2>
-<p>El HTML funciona sin conexión y se puede enviar por correo. La pestaña <strong>Resumen</strong> indica qué corregir primero y en qué fechas hay fallos. En <strong>Hallazgos</strong> están los filtros por severidad, regla, folder, application y sub-application, y un buscador de jobs y condiciones. <strong>Jobs críticos</strong> ordena los jobs por lo que bloquean si fallan, y <strong>Explorar jobs</strong> muestra la ficha y el grafo de cualquiera. Al abrir un hallazgo se ven la condición, el productor, el consumidor, la planificación, las fechas afectadas, la causa raíz, el impacto, la recomendación y, si aplica, el subgrafo de jobs afectados.</p>
+<p>El HTML funciona sin conexión y se puede enviar por correo. Está pensado para leerse sin ser experto en Control-M: empieza por <strong>Resumen</strong> y pulsa <strong>Ver qué hacer</strong> en cada problema.</p>
+<ul>
+  <li><strong>Resumen</strong>: cuántos problemas hay, cuáles corregir primero y qué ha cambiado desde el export anterior.</li>
+  <li><strong>Problemas</strong>: todos los avisos por nivel. Cada uno explica qué pasa, qué consecuencias tiene y qué hacer. Lo técnico está en «Ver datos técnicos».</li>
+  <li><strong>Buscar un job</strong>: cuándo se ejecuta, a quién espera, quién le espera y qué se para si falla.</li>
+  <li><strong>Puntos críticos</strong>: los jobs y condiciones que más paran si fallan. No son errores.</li>
+  <li><strong>Ayuda</strong>: niveles y glosario.</li>
+</ul>
 <div class="tbl"><table>
   <thead><tr><th>Severidad</th><th>Significado</th><th>Qué hacer</th></tr></thead>
   <tbody>
-    <tr><td><span class="sev alta">ALTA</span></td><td>Está demostrado que un job no puede ejecutarse.</td><td>Revisar y corregir. Empezar por el filtro «Solo causas raíz».</td></tr>
-    <tr><td><span class="sev media">MEDIA</span></td><td>Riesgo real, pero depende de algo que el XML no muestra (ejecución manual, AND/OR ambiguo, horarios).</td><td>Revisar con el responsable de la cadena.</td></tr>
-    <tr><td><span class="sev baja">BAJA</span></td><td>Configuración mejorable que no bloquea la ejecución.</td><td>Planificar la limpieza.</td></tr>
-    <tr><td><span class="sev info">INFO</span></td><td>Contexto: dependencias externas, jobs sin planificar, puntos con muchas dependencias, casos no verificables.</td><td>Consultar cuando haga falta.</td></tr>
+    <tr><td><span class="sev alta">ALTA</span> Corregir</td><td>Está demostrado que un job no puede ejecutarse.</td><td>Corregir. Empezar por «Qué corregir primero», en Resumen.</td></tr>
+    <tr><td><span class="sev media">MEDIA</span> Revisar</td><td>Riesgo real, pero depende de algo que el XML no muestra (ejecución manual, AND/OR ambiguo, horarios).</td><td>Revisar con el responsable de la cadena.</td></tr>
+    <tr><td><span class="sev baja">BAJA</span> Mejorar</td><td>Configuración mejorable que no bloquea la ejecución.</td><td>Planificar la limpieza.</td></tr>
+    <tr><td><span class="sev info">INFO</span> Informativo</td><td>Contexto: dependencias externas, jobs sin planificar, puntos con muchas dependencias, casos no verificables.</td><td>Consultar cuando haga falta.</td></tr>
   </tbody>
 </table></div>
-<p>La lista completa de reglas (CTM001 a CTM020) está en el <code>README.md</code> del repositorio.</p>
+<p>La lista completa de reglas (CTM001 a CTM021) está en el <code>README.md</code> del repositorio.</p>
 
 <h2 id="configurar">Configurar reglas</h2>
 <p>Todo se ajusta en <code>config/controlm_rules.yaml</code>, sin tocar código. Como el fichero está en el repositorio, un cambio confirmado se aplica a todo el equipo.</p>
@@ -213,7 +223,13 @@ excluded_jobs: []                 # jobs que no se quieren auditar
 excluded_folders: []
 simulation:
   new_day_time: "0700"            # hora del New Day (mejora CTM007)
-  user_daily_times: {DWH_18: "1800"}</pre><button type="button">Copiar</button></div>
+  user_daily_times: {DWH_18: "1800"}
+calendars:                        # fechas de ejemplo: el XML solo trae el nombre del calendario
+  FESTIVOS:
+    dates: [2027-01-01, 2027-01-06]
+  1_DIA_LABORAL_MES:
+    workday_of_month: 1
+    holidays: FESTIVOS</pre><button type="button">Copiar</button></div>
 <div class="note"><b>Dependencia externa y exclusión no son lo mismo.</b> Una condición declarada externa deja de ser un error, pero se sigue analizando y se calcula su impacto. Una exclusión la retira de las reglas. Para condiciones que llegan de otro sistema, usa casi siempre <code>external_conditions</code>.</div>
 
 <h2 id="rutina">Rutina recomendada</h2>
@@ -237,7 +253,7 @@ simulation:
 <h3>Muchas condiciones «sin productor»</h3>
 <p>Probablemente el XML no incluye todos los folders. Exporta el Complete Workspace o pasa varios XML a la vez.</p>
 <h3>Un hallazgo dice «No verificable con la información disponible»</h3>
-<p>El XML no permite decidir ese caso (calendarios externos, expresiones como <code>D6W1</code>). La herramienta prefiere marcarlo como INFO antes que dar un falso error, así que hay que revisarlo a mano.</p>
+<p>El XML no permite decidir ese caso (calendarios externos, expresiones como <code>D6W1</code>). La herramienta prefiere marcarlo como INFO antes que dar un falso error, así que hay que revisarlo a mano. Si falta un calendario, defínelo en <code>calendars</code> y volverá a comprobarse.</p>
 </main>
 </div>
 

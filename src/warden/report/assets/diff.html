@@ -19,6 +19,7 @@
 <script>
 const D = __DATA__;
 __JS__
+const LEVEL = {ALTA: "Corregir", MEDIA: "Revisar", BAJA: "Mejorar", INFO: "Informativo"}, level = s => `<span class="sev ${s}">${LEVEL[s]}</span>`;
 const S = D.summary, base = p => p.split(/[\\/]/).pop();
 $("sub").textContent = `Antes: ${base(D.old_file)} · Ahora: ${base(D.new_file)} · simulación ${D.simulation.start} → ${D.simulation.end} · generado ${D.generated_at.replace("T"," ")}`;
 const errs = [["antes", D.rule_errors.old], ["ahora", D.rule_errors.new]].flatMap(([w, e]) => Object.entries(e).map(([r, x]) => `${r} (${w}): ${x}`));
@@ -27,19 +28,19 @@ $("alerts").innerHTML = (errs.length ? `<div class="alert err" role="alert"><b>C
 const bad = D.findings_new.filter(f => f.severity === "ALTA" && !f.accepted).length
   + D.findings_severity_changed.filter(f => f.severity === "ALTA" && !f.accepted).length;
 $("verdict").innerHTML = `<div class="panel verdict ${bad ? "bad" : ""}"><p>${bad
-  ? `El cambio introduce ${plural(bad, "problema de severidad ALTA", "problemas de severidad ALTA")}.` : "El cambio no introduce problemas de severidad ALTA."}</p>
-  <p>${plural(S.findings_new, "hallazgo nuevo", "hallazgos nuevos")}, ${plural(S.findings_resolved, "resuelto", "resueltos")} y ${fmt(S.findings_unchanged)} sin cambios.</p></div>`;
+  ? `El cambio introduce ${plural(bad, "problema que impide", "problemas que impiden")} que se ejecuten jobs.` : "El cambio no introduce problemas que impidan que se ejecuten jobs."}</p>
+  <p>${plural(S.findings_new, "aviso nuevo", "avisos nuevos")}, ${plural(S.findings_resolved, "resuelto", "resueltos")} y ${fmt(S.findings_unchanged)} sin cambios.</p></div>`;
 $("kpis").innerHTML = kpis([["Jobs añadidos", S.jobs_added], ["Jobs eliminados", S.jobs_removed], ["Jobs modificados", S.jobs_modified],
-  ["Con otra planificación por cambios ajenos", S.jobs_rescheduled_indirectly], ["Dependencias añadidas", S.dependencies_added],
+  ["Cambian de días sin haberse tocado", S.jobs_rescheduled_indirectly], ["Dependencias añadidas", S.dependencies_added],
   ["Dependencias eliminadas", S.dependencies_removed]]);
-const card = f => `<details class="f ${f.accepted ? "accepted" : ""}"><summary>${f.old_severity ? `${sevTag(f.old_severity)} → ` : ""}${sevTag(f.severity)}<span class="rid">${f.rule}</span>
-  <span class="t">${esc(f.title)}</span>${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.impact ? `<span class="imp">impacto ${fmt(f.impact)}</span>` : ""}</summary>
+const card = f => `<details class="f ${f.accepted ? "accepted" : ""}"><summary>${f.old_severity ? `${level(f.old_severity)} → ` : ""}${level(f.severity)}<span class="rid">${f.rule}</span>
+  <span class="t">${esc(f.title)}</span>${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.impact ? `<span class="imp">bloquea ${plural(f.impact, "job", "jobs")}</span>` : ""}</summary>
   <div class="body"><table class="kv"><tr><th>Regla</th><td>${esc(D.rules[f.rule])}</td></tr><tr><th>Descripción</th><td>${esc(f.description)}</td></tr>
   ${f.changed_jobs.length ? `<tr><th>Jobs implicados que han cambiado</th><td>${f.changed_jobs.map(esc).join("\n")}</td></tr>` : ""}
   ${f.recommendation ? `<tr><th>Recomendación</th><td>${esc(f.recommendation)}</td></tr>` : ""}<tr><th>ID</th><td>${esc(f.id)}</td></tr></table></div></details>`;
 const block = (t, a, empty) => a.length ? `<h2>${t} (${fmt(a.length)})</h2>${a.map(card).join("")}` : (empty ? `<h2>${t}</h2><p class="muted">${empty}</p>` : "");
-$("findings").innerHTML = block("Hallazgos nuevos", D.findings_new, "Ninguno.") + block("Cambian de severidad", D.findings_severity_changed)
-  + block("Hallazgos resueltos", D.findings_resolved, "Ninguno.");
+$("findings").innerHTML = block("Problemas y avisos nuevos", D.findings_new, "Ninguno.") + block("Cambian de nivel", D.findings_severity_changed)
+  + block("Resueltos", D.findings_resolved, "Ninguno.");
 [...new Set(D.jobs_modified.flatMap(j => j.changes.map(c => c.group)))].sort().forEach(g => $("g").add(new Option(g[0].toUpperCase() + g.slice(1), g)));
 const vals = a => a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="muted">—</span>';
 function render(){

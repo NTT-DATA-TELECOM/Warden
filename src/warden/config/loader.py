@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from .calendars import CalendarDef, parse_calendars
+
 log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "controlm_rules.yaml"
@@ -24,6 +26,9 @@ class AuditConfig:
     exclusion_scope: set[str] = field(default_factory=set)
     default_days: int = 365
     week_start: int | None = None
+    week_of_month: str | None = None       # significado de WEEKDAYS=DnWm: "occurrence" | "calendar_week"
+    calendars: dict[str, CalendarDef] = field(default_factory=dict)
+    resources: dict[str, int] = field(default_factory=dict)
     new_day_time: str | None = None
     user_daily_times: dict[str, str] = field(default_factory=dict)
     fan_in_info: int = 15
@@ -78,6 +83,13 @@ def load_config(path: str | Path | None = None) -> AuditConfig:
     thr = raw.get("thresholds") or {}
     naming = raw.get("naming") or {}
     week_start = sim.get("week_start")
+    week_of_month = sim.get("week_of_month")
+    if week_of_month not in (None, "occurrence", "calendar_week"):
+        raise ValueError(f"simulation.week_of_month debe ser occurrence o calendar_week, no '{week_of_month}'")
+    if week_start is not None and str(week_start) not in "0123456":
+        raise ValueError("simulation.week_start debe ser un número de 0 (domingo) a 6 (sábado)")
+    if week_of_month == "calendar_week" and week_start is None:
+        raise ValueError("simulation.week_of_month: calendar_week necesita también week_start")
     return AuditConfig(
         external_condition_prefixes=[str(p) for p in raw.get("external_condition_prefixes") or []],
         external_conditions={str(c) for c in raw.get("external_conditions") or []},
@@ -88,6 +100,9 @@ def load_config(path: str | Path | None = None) -> AuditConfig:
         exclusion_scope={str(r) for r in raw.get("exclusion_scope") or []},
         default_days=int(sim.get("default_days") or 365),
         week_start=int(week_start) if week_start is not None else None,
+        week_of_month=week_of_month,
+        calendars=parse_calendars(raw.get("calendars") or {}),
+        resources={str(k): int(v) for k, v in (raw.get("resources") or {}).items()},
         new_day_time=str(sim["new_day_time"]) if sim.get("new_day_time") else None,
         user_daily_times={str(k): str(v) for k, v in (sim.get("user_daily_times") or {}).items()},
         fan_in_info=int(thr.get("fan_in_info", 15)),

@@ -36,6 +36,7 @@ RULE_NAMES = {
     "CTM018": "Auto-dependencia",
     "CTM019": "DOFORCEJOB sin destino",
     "CTM020": "Incompatibilidad temporal",
+    "CTM021": "Recurso insuficiente",
 }
 
 

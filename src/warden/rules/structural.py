@@ -153,7 +153,7 @@ def special_scheduling(ctx: AuditContext):
     """Jobs cuya planificación impide que se ordenen automáticamente en el periodo."""
     findings = []
     for key, job in ctx.ws.jobs.items():
-        if ctx.excluded(key, "CTM016"):
+        if job.synthetic or ctx.excluded(key, "CTM016"):
             continue
         s = job.schedule
         reasons = []
@@ -228,5 +228,28 @@ def force_job_without_target(ctx: AuditContext):
                                "Si está en otra malla, incluir su XML en la auditoría.",
                 evidence={"folder_destino": table, "job_destino": name, "acciones": codes,
                           "mismo_nombre_en_otro_folder": others},
+            ))
+    return findings
+
+
+@rule("CTM021")
+def resource_over_capacity(ctx: AuditContext):
+    """Un job pide más unidades de un recurso cuantitativo de las que existen (capacidad configurada)."""
+    findings = []
+    for key, job in ctx.ws.jobs.items():
+        if ctx.excluded(key, "CTM021"):
+            continue
+        for e in job.other_elements:
+            capacity = ctx.config.resources.get(e.get("NAME", ""))
+            quant = e.get("QUANT") or ""
+            if e["type"] != "QUANTITATIVE" or capacity is None or not quant.isdigit() or int(quant) <= capacity:
+                continue
+            findings.append(ctx.finding(
+                "CTM021", Severity.ALTA, f"{job.job_name} pide {quant} unidades de {e['NAME']} y solo hay {capacity}",
+                f"El job necesita {quant} unidades del recurso {e['NAME']}, cuya capacidad configurada es {capacity}. "
+                "Nunca podrá obtenerlas todas a la vez, así que no arrancará.", key, identity=f"{key}|{e['NAME']}",
+                recommendation="Reducir las unidades que pide el job o ampliar el recurso. Si la capacidad ha cambiado, "
+                               "actualizar resources en config/controlm_rules.yaml.",
+                is_root_cause=True, root_jobs=[key], evidence={"recurso": e["NAME"], "pedido": int(quant), "capacidad": capacity},
             ))
     return findings

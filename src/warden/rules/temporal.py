@@ -268,7 +268,7 @@ def unverifiable(ctx: AuditContext):
         ))
     # Jobs cuya planificación propia es UNKNOWN aunque no tengan INCOND
     for key, job in ctx.ws.jobs.items():
-        if key in data["unknown"] or ctx.excluded(key, "CTM017"):
+        if job.synthetic or key in data["unknown"] or ctx.excluded(key, "CTM017"):
             continue
         s = ctx.sim.summary(key)
         if s["UNKNOWN"]:

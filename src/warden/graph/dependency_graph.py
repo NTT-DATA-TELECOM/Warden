@@ -61,7 +61,7 @@ class DependencyGraph:
         # Jobs que el New Day / User Daily ordena por sí mismos (no dependen de un DOFORCEJOB).
         self.self_ordered = {
             key for key, job in self.ws.jobs.items()
-            if job.schedule.has_criteria and (self.ws.folders.get(job.folder) is None or self.ws.folders[job.folder].auto_ordered)
+            if job.synthetic or job.schedule.has_criteria and (self.ws.folders.get(job.folder) is None or self.ws.folders[job.folder].auto_ordered)
         }
         for key, job in self.ws.jobs.items():
             self.g.add_node(key, kind="job")
@@ -74,6 +74,10 @@ class DependencyGraph:
                     self.forced_by[target].append(key)
                     self.forces[key].append(target)
                     self.g.add_edge(key, target, kind="force", conds=[], on_code=action.code)
+
+        for end in self.ws.folder_ends:
+            for member in self.ws.folder_members[end]:
+                self.g.add_edge(member, end, kind="folder", conds=[])
 
         for cond, cons in self.consumers.items():
             prods = self.producers.get(cond, [])
@@ -185,6 +189,8 @@ class DependencyGraph:
     def _is_blocked(self, key: str, blocked: set[str], blocked_conds: set[str],
                     alive: Callable[[str], bool] | None, live_conds: set[str], live_forced: set[str],
                     same_day: bool) -> bool:
+        if key in self.ws.folder_ends and any(m in blocked for m in self.ws.folder_members[key]):
+            return True   # el folder no termina si uno de sus jobs no se ejecuta
         job = self.ws.jobs[key]
         forcers = self.forced_by.get(key)
         if forcers and key not in self.self_ordered and key not in live_forced:

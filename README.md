@@ -34,9 +34,11 @@ python warden.py "Complete Workspace.xml"
 | `--log-level DEBUG\|INFO\|WARNING` | Nivel de log en consola (el fichero en `logs/` siempre es DEBUG) |
 | `--fail-on ALTA` | Devuelve código de salida 1 si hay hallazgos de esa severidad o superior (`ALTA`, `MEDIA`, `BAJA`, `INFO`) |
 | `--accepted` | Ruta alternativa a `accepted_findings.yaml` |
+| `--excel`, `--csv` | Genera también un Excel (con columnas de estado, responsable y comentario) o un CSV |
+| `--no-history` | No guarda esta auditoría en el histórico |
 | `--output-dir`, `--no-html`, `--no-json` | Salidas |
 
-Salidas: `report/controlm_audit_YYYYMMDD_HHMMSS.html` (filtrable, con subgrafo por hallazgo) y `.json` (estructurado),
+Salidas: `report/controlm_audit_YYYYMMDD_HHMMSS.html` (para leer) y `.json` (estructurado, para automatizar),
 y `logs/controlm_audit_YYYYMMDD_HHMMSS.log`.
 
 ### Comparar exports (`diff`)
@@ -64,12 +66,29 @@ aceptarlo» de cada hallazgo del HTML genera la entrada.
 
 ### Informe HTML
 
-* **Resumen**: qué corregir primero, calendario de fechas con fallo y dependencias y jobs más críticos.
-* **Hallazgos**: filtros, detalle y grafo de cada uno.
-* **Jobs críticos**: los que bloquean `thresholds.critical_job_impact` jobs o más (50) si fallan, y si el job avisa o reacciona.
-* **Explorar jobs**: ficha de cualquier job, impacto si falla y grafo navegable.
+Está escrito para leerse sin conocer Control-M. Cada problema explica **qué pasa**, **qué consecuencias tiene** y **qué hacer**;
+los datos técnicos (regla, ID, ODATE, fechas) están plegados.
+
+* **Resumen**: cuántos problemas hay, qué corregir primero y cómo ha evolucionado respecto a los exports anteriores.
+* **Problemas**: en cuatro niveles, *Corregir* (ALTA), *Revisar* (MEDIA), *Mejorar* (BAJA) e *Informativo* (INFO), agrupados por tipo.
+* **Buscar un job**: cuándo se ejecuta, a quién espera, quién le espera, qué para si falla, grafo, dependencias que sobran y recursos.
+* **Puntos críticos**: jobs que bloquean `thresholds.critical_job_impact` jobs o más (50) si fallan, y condiciones de otros sistemas.
 * **Entre mallas** (con varios XML): condiciones que una malla genera y otra espera. Avisa si los datacenters son distintos y la
   condición no tiene un prefijo externo configurado, porque puede no llegar.
+
+* **Ayuda**: niveles, glosario y límites del análisis.
+
+### Evolución entre exports
+
+Cada auditoría completa se anota en `report/warden_history.json`. A partir del segundo export de la misma malla, el informe
+muestra los avisos nuevos y resueltos, y desde cuándo existe cada problema. Los exports se ordenan por la fecha que trae el XML,
+repetir uno sustituye su entrada y las auditorías con `--rules` no se guardan. Si se borra el fichero, se empieza de cero.
+
+### Dependencias que sobran
+
+Un job que espera a A y a B, cuando B ya espera a A, no necesita la dependencia directa de A. Se listan en la ficha de cada job,
+en el Excel y en el JSON (`redundant_dependencies`), no como problemas. Solo se incluyen si el orden queda garantizado: mismo
+día, sin alternativas OR, con un único productor y sin jobs cíclicos.
 
 Códigos de salida: `0` correcto · `1` hay hallazgos según `--fail-on` · `2` parámetros, configuración o XML no válidos
 (no se genera informe) · `3` auditoría incompleta porque ha fallado alguna regla (el informe lo indica arriba).
@@ -88,8 +107,8 @@ src/warden/
   graph/dependency_graph.py   grafo networkx + índices condición->productores/consumidores, job->pred/succ, bloqueo
   scheduler/                  evaluación de calendario (calendar_rules) y simulación con DOFORCEJOB y PREV/NEXT
   rules/                      reglas independientes con identificador + motor + impacto/causa raíz
-  analysis/                   aceptados, «¿y si…?», jobs críticos, dependencias entre mallas y comparación de exports
-  report/                     HTML autocontenido y JSON (plantillas en report/assets/)
+  analysis/                   aceptados, «¿y si…?», jobs críticos, entre mallas, comparación, histórico, recursos y dependencias que sobran
+  report/                     HTML autocontenido, JSON, Excel y CSV; explain.py redacta los textos (plantillas en report/assets/)
   config/loader.py            controlm_rules.yaml
   performance/                interfaces para la futura fase de rendimiento (no implementada)
 ```
@@ -122,6 +141,7 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 | CTM018 | Auto-dependencia | ALTA si es el único productor; BAJA si hay otro; INFO si encadena días |
 | CTM019 | `DOFORCEJOB` hacia un job o folder que no está en la malla | MEDIA; INFO si el folder no está en los XML, es remoto o usa variables |
 | CTM020 | Dependencia INCOND PREV/NEXT sin productor en la fecha lógica requerida | ALTA |
+| CTM021 | Un job pide más unidades de un recurso cuantitativo que las configuradas en `resources` | ALTA |
 
 ### Principios
 
@@ -138,13 +158,14 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 | Elemento | Soporte |
 |---|---|
 | `DAYS` | `ALL`, `n`, listas, `Ln` (n-ésimo desde el final), exclusiones `-n` / `-Ln` |
-| `WEEKDAYS` | `ALL`, `0`..`6` (0 = domingo), listas, exclusiones. `DnWm` y similares → UNKNOWN (se puede configurar `week_start`, aún no se usa) |
+| `WEEKDAYS` | `ALL`, `0`..`6` (0 = domingo), listas, exclusiones. `DnWm` según `simulation.week_of_month`; sin configurar → UNKNOWN |
 | `DAYS_AND_OR` | O / A |
 | Meses `JAN`..`DEC` | Sí |
 | `DATE` (MMDD) | Sí |
 | `ACTIVE_FROM` / `ACTIVE_TILL` | Sí |
-| `DAYSCAL` / `WEEKSCAL` / `CONFCAL` | UNKNOWN (las definiciones de calendario no van en el XML) |
-| `SHIFT` / `SHIFTNUM` | Solo relevantes con CONFCAL → UNKNOWN; en este XML siempre `Ignore Job` |
+| `DAYSCAL` / `WEEKSCAL` / `CONFCAL` / `RULE_BASED_CALENDARS` | Según `calendars` en la configuración; sin definir → UNKNOWN (el XML solo trae su nombre) |
+| `INCOND` / `OUTCOND` de folder | Todos los jobs esperan las de entrada; las de salida se generan cuando terminan todos |
+| `SHIFT` / `SHIFTNUM` | Solo relevantes con CONFCAL: `Ignore Job` se simula, el resto → UNKNOWN; en este XML siempre `Ignore Job` |
 | `ODATE` | `ODAT`, `PREV`/`NEXT` (fecha de planificación anterior/siguiente del propio job), `STAT`/`****`/`$$$$` (cualquiera); MMDD explícito |
 | `DOFORCEJOB` | Jobs/folders forzados → estado `CONDITIONAL` en las fechas de su forzador |
 | Folders sin `FOLDER_ORDER_METHOD` | No se ordenan solos: solo por DOFORCEJOB |
@@ -159,6 +180,11 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 * `manual_condition_patterns`: condiciones de activación manual (CTM001 baja a MEDIA).
 * `simulation.new_day_time`, `simulation.user_daily_times`: horas de ordenación por FOLDER_ORDER_METHOD
   (necesarias para que CTM007 pueda demostrar imposibilidad).
+* `calendars`: fechas de los calendarios, como lista (`dates`) o como n-ésimo laborable del mes (`workday_of_month`, con
+  `holidays`). Un año sin fechas se considera no informado y sigue saliendo como no verificable.
+* `simulation.week_of_month`: qué significa `D6W1`, `occurrence` (primer sábado del mes) o `calendar_week` (sábado de la primera
+  semana, con `week_start`). Hay que confirmarlo en vuestra instalación.
+* `resources`: capacidad de los recursos cuantitativos (CTM021).
 * `thresholds`, `severity_overrides`, `disabled_rules`, `naming`, `valid_on_codes`.
 
 ## Resultado sobre el XML real (30-10-2026 08:47, 1.323 jobs, 9 folders)
@@ -198,12 +224,12 @@ Dependencia externa más crítica: `GDW-DWH2JZZ_GEMALTO-TO-EXA_DUM_GEMALTO_JZZ`,
 
 1. **Horas de ordenación** del New Day (`SYSTEM`) y del User Daily `DWH_18`: sin ellas CTM007 solo puede señalar
    riesgo (MEDIA). Pueden configurarse en `simulation`.
-2. **Calendarios** (DAYSCAL/WEEKSCAL/CONFCAL) y semántica de `WEEKDAYS=D6W1` (`EXA_DWH_1550_APOLO` → UNKNOWN).
+2. **Calendarios** y semántica de `WEEKDAYS=D6W1` (`EXA_DWH_1550_APOLO` → UNKNOWN), mientras no se definan en la configuración.
 3. **Condiciones de otros Control-M / sistemas** y su horario de llegada: solo se calcula su impacto.
 4. **Jobs sin criterio de planificación** en folders ordenados (pueden ordenarse a mano o desde otra malla).
 5. **Resultado real** de los jobs: las condiciones de `ON NOTOK` / `COMPSTAT` / patrones de sysout dependen de la
    ejecución.
-6. **Recursos** (`CONTROL`), `CONFIRM`, `MAXRERUN`, ciclos de jobs cíclicos y tiempos de ejecución: no se simulan.
+6. **Competencia por recursos** (`CONTROL`, `QUANTITATIVE`; solo se comprueba la capacidad), `CONFIRM`, `MAXRERUN`, ciclos de jobs cíclicos y tiempos de ejecución: no se simulan.
 7. Condiciones añadidas manualmente o por scripts (`ctmcontb`) y condiciones que ya existen en el sistema.
 8. Si `DOFORCEJOB` ordena realmente con la misma ODATE que el forzador (se asume `ODAT`).
 9. Inicio de semana de la instalación y zona horaria (no hay TIMEZONE en el XML).

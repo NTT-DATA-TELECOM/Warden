@@ -33,9 +33,12 @@ exclusion_scope: []        # p.ej. ["CTM001", "CTM008"]. Vacío = todas las regl
 # ---------------------------------------------------------------------------
 simulation:
   default_days: 365
-  # Primer día de la semana para WEEKDAYS tipo DnWm (0=domingo .. 6=sábado).
-  # null => esas expresiones se tratan como UNKNOWN.
+  # Primer día de la semana (0=domingo .. 6=sábado). Solo se usa con week_of_month: calendar_week.
   week_start: null
+  # Qué significa WEEKDAYS=D6W1 en vuestra instalación. Hay que confirmarlo; null => no verificable.
+  #   occurrence     primera aparición de ese día en el mes (el primer sábado)
+  #   calendar_week  ese día dentro de la primera semana natural del mes (necesita week_start)
+  week_of_month: null
   # Horas (HHMM) a las que se ordena cada FOLDER_ORDER_METHOD. Son opcionales:
   # sin ellas no puede demostrarse imposibilidad por ventana horaria.
   new_day_time: null           # p.ej. "0700"
@@ -76,3 +79,21 @@ manual_condition_patterns:
 
 # Códigos ON que Control-M reconoce como estado del job.
 valid_on_codes: ["OK", "NOTOK", "*"]
+
+# ---------------------------------------------------------------------------
+# CALENDARIOS
+# El XML solo trae el nombre de los calendarios (DAYSCAL, WEEKSCAL, CONFCAL y Rule-Based Calendars), no sus fechas.
+# Sin definir, los jobs que los usan salen como "no verificable". Dos formas de definirlos:
+#   dates             lista de fechas. Hay que dar todas las de cada año que se quiera simular.
+#   workday_of_month  n-ésimo día laborable del mes, de lunes a viernes (-1 = último), sin contar `holidays`
+# ---------------------------------------------------------------------------
+calendars: {}
+#  FESTIVOS:
+#    dates: [2027-01-01, 2027-01-06]
+#  1_DIA_LABORAL_MES:
+#    workday_of_month: 1
+#    holidays: FESTIVOS
+
+# Capacidad de los recursos cuantitativos (CTM021). Tampoco está en el XML.
+resources: {}
+#  INGEST_DWH_FROM_DWH: 5
