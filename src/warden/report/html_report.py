@@ -20,7 +20,7 @@ def _finding_view(result: AuditResult, f, index: dict[str, int]) -> dict:
     label = lambda k: f"{jobs[k].job_name} [{jobs[k].folder}]" if k in jobs else k
     start = result.simulator.start
     return {
-        "id": f.id, "rule": f.rule_id, "sev": f.severity.value, "title": f.title, "x": explain(result, f),
+        "id": f.id, "rule": f.rule_id, "sev": f.severity.value, "norm": f.evidence.get("norma"), "title": f.title, "x": explain(result, f),
         "desc": f.description, "job": f.job_name, "job_key": f.job, "j": index.get(f.job), "folder": f.folder,
         "app": f.application, "subapp": f.sub_application, "cond": f.condition, "status": f.status,
         "producers": [label(p) for p in f.producers[:50]], "consumers": [label(c) for c in f.consumers[:50]],
@@ -97,7 +97,7 @@ def write_html(result: AuditResult, payload: dict, path: Path, generated_at: dat
         "files": [Path(x).name for x in result.workspace.source_files],
         "meshes": [mesh_name(x) for x in result.workspace.source_files],
         "sim": {"start": sim.start.isoformat(), "end": sim.end.isoformat(), "days": sim.days},
-        "history": payload["history"], "n_redundant": len(payload["redundant_dependencies"]), "rule_text": RULE_TEXT,
+        "history": payload["history"], "norms": payload["team_rules"], "n_redundant": len(payload["redundant_dependencies"]), "rule_text": RULE_TEXT,
         "rules": RULE_NAMES, "rule_errors": result.rule_errors, "parse_warnings": result.workspace.parse_warnings,
         "overview": _overview(result), "accepted": payload["accepted_findings"],
         "critical": [index[c["job"]] for c in payload["critical_jobs"]],

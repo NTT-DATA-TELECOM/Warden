@@ -141,7 +141,7 @@ cd Warden</pre><button type="button">Copiar</button></div>
   </li>
   <li><strong>Comprueba que funciona</strong>
     <div class="cmd"><pre>python -m pytest -q</pre><button type="button">Copiar</button></div>
-    Debe terminar con <code>164 passed</code>.
+    Debe terminar con <code>198 passed</code>.
   </li>
 </ol>
 
@@ -183,7 +183,7 @@ report/warden_history.json                   evolución entre exports (no lo bor
 logs/controlm_audit_AAAAMMDD_HHMMSS.log      traza de la ejecución</div>
 
 <h3>Comparar dos exports</h3>
-<p>Antes de un pase, o para saber qué ha cambiado desde la última vez. El informe muestra los jobs modificados y los hallazgos que aparecen o se resuelven.</p>
+<p>Antes de un pase, o para saber qué ha cambiado desde la última vez. El informe resume en frases qué ha cambiado, qué problemas aparecen o se resuelven y qué cambia en cada job.</p>
 <div class="cmd"><pre>python warden.py diff "input/export anterior.xml" "input/export nuevo.xml"</pre><button type="button">Copiar</button></div>
 <h3>Ver qué pasa si un job falla</h3>
 <p>También admite el nombre de una condición. Añade <code>--date AAAA-MM-DD</code> para una fecha concreta o <code>--remove</code> para simular que el job se elimina.</p>
@@ -209,7 +209,7 @@ logs/controlm_audit_AAAAMMDD_HHMMSS.log      traza de la ejecución</div>
     <tr><td><span class="sev info">INFO</span> Informativo</td><td>Contexto: dependencias externas, jobs sin planificar, puntos con muchas dependencias, casos no verificables.</td><td>Consultar cuando haga falta.</td></tr>
   </tbody>
 </table></div>
-<p>La lista completa de reglas (CTM001 a CTM021) está en el <code>README.md</code> del repositorio.</p>
+<p>La lista completa de reglas (CTM001 a CTM022) está en el <code>README.md</code> del repositorio.</p>
 
 <h2 id="configurar">Configurar reglas</h2>
 <p>Todo se ajusta en <code>config/controlm_rules.yaml</code>, sin tocar código. Como el fichero está en el repositorio, un cambio confirmado se aplica a todo el equipo.</p>
@@ -231,6 +231,18 @@ calendars:                        # fechas de ejemplo: el XML solo trae el nombr
     workday_of_month: 1
     holidays: FESTIVOS</pre><button type="button">Copiar</button></div>
 <div class="note"><b>Dependencia externa y exclusión no son lo mismo.</b> Una condición declarada externa deja de ser un error, pero se sigue analizando y se calcula su impacto. Una exclusión la retira de las reglas. Para condiciones que llegan de otro sistema, usa casi siempre <code>external_conditions</code>.</div>
+
+<h3>Normas del equipo</h3>
+<p>En <code>team_rules</code> podéis definir vuestras propias normas. El informe indica cuántos jobs cumplen cada una y cuáles no. No cuentan como problemas que impidan la ejecución.</p>
+<div class="cmd"><span class="tag">config/controlm_rules.yaml</span><pre>team_rules:                       # sustituye a la línea team_rules: {}
+  Los jobs críticos avisan si fallan:
+    check: notify_on_failure
+    min_impact: 50                # jobs que bloquean a 50 o más
+    severity: MEDIA
+  Todos los jobs tienen descripción:
+    check: attribute
+    attribute: DESCRIPTION
+    folders: ["DWHRAC_*"]</pre><button type="button">Copiar</button></div>
 
 <h2 id="rutina">Rutina recomendada</h2>
 <ol class="steps">

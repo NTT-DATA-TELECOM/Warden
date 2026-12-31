@@ -28,7 +28,14 @@ RULE_TEXT = {
     "CTM019": ("Lanzan un job que no existe", "El job ordena ejecutar otro que no está en la malla."),
     "CTM020": ("La condición de otro día no existe", "El job espera una condición de un día anterior o posterior en el que no se genera."),
     "CTM021": ("Piden más recursos de los que hay", "El job necesita más unidades de un recurso de las disponibles."),
+    "CTM022": ("Normas del equipo", "Jobs que no siguen una norma definida por el equipo en la configuración."),
 }
+
+
+def type_text(f: Finding) -> str:
+    """Nombre llano del tipo de problema; en las normas del equipo, el de la norma."""
+    return f.evidence.get("norma") or RULE_TEXT[f.rule_id][0]
+
 
 _DAY_PLURAL = ["domingos", "lunes", "martes", "miércoles", "jueves", "viernes", "sábados"]
 _MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
@@ -129,6 +136,8 @@ def _effect(result: AuditResult, f: Finding) -> str:
     """Consecuencia. Solo se afirma lo que la auditoría ha calculado."""
     if f.evidence.get("external"):
         return f"Si la condición no llega, {_n(f.total_impact, 'job no podrá', 'jobs no podrán')} ejecutarse."
+    if f.rule_id == "CTM022":
+        return "No significa que vaya a fallar: no sigue una norma del equipo." + (f" Motivo de la norma: {f.evidence['motivo']}" if f.evidence.get("motivo") else "")
     if f.severity.value != "ALTA" and not f.is_root_cause:
         if f.rule_id in _EFFECTS and not (f.rule_id == "CTM019" and f.severity.value == "INFO"):
             return _EFFECTS[f.rule_id]

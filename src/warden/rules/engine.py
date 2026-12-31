@@ -26,6 +26,7 @@ class AuditResult:
     findings: list[Finding]
     timings: dict[str, float] = field(default_factory=dict)
     rule_errors: dict[str, str] = field(default_factory=dict)
+    norms: list = field(default_factory=list)                     # cumplimiento de team_rules (rules.team.NormResult)
     job_impacts: dict = field(default_factory=dict, repr=False)   # clave -> JobImpact (analysis.criticality)
 
 
@@ -74,4 +75,4 @@ class AuditEngine:
         findings = consolidate(ctx, findings)
         timings["impact"] = time.perf_counter() - t
         findings.sort(key=lambda f: (f.severity.rank, -f.total_impact, f.rule_id, f.job or ""))
-        return AuditResult(ws, self.config, graph, sim, findings, timings, errors)
+        return AuditResult(ws, self.config, graph, sim, findings, timings, errors, ctx.cache.get("norms", []))

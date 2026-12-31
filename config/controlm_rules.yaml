@@ -97,3 +97,32 @@ calendars: {}
 # Capacidad de los recursos cuantitativos (CTM021). Tampoco está en el XML.
 resources: {}
 #  INGEST_DWH_FROM_DWH: 5
+
+# ---------------------------------------------------------------------------
+# NORMAS DEL EQUIPO (CTM022)
+# Avisan de jobs que no siguen lo que habéis acordado. No indican que un job vaya a fallar, por eso no pueden ser ALTA.
+# El nombre de la norma es el que se ve en el informe. Si se cambia, sus avisos se consideran nuevos.
+#   check       attribute          un atributo del XML (JOBNAME, DESCRIPTION, RUN_AS...). Sin pattern ni forbidden, debe tener valor
+#               condition_name     el nombre de las condiciones que genera el job
+#               notify_on_failure  el job avisa (correo o SHOUT) siempre que termina mal. Los Dummy no cuentan
+#   pattern     expresión regular que el valor debe cumplir        forbidden   expresión regular que no puede contener
+#   severity    MEDIA, BAJA (por defecto) o INFO                   reason      por qué existe la norma
+#   folders, jobs, except   a qué folders y jobs se aplica y qué jobs quedan fuera (admiten * y ?)
+#   min_impact  solo jobs que bloquean al menos a ese número de jobs si fallan
+# ---------------------------------------------------------------------------
+team_rules: {}
+#  Los jobs críticos avisan si fallan:
+#    check: notify_on_failure
+#    min_impact: 50
+#    severity: MEDIA
+#    reason: Si fallan de noche, nadie se entera hasta la mañana.
+#  Todos los jobs tienen descripción:
+#    check: attribute
+#    attribute: DESCRIPTION
+#    folders: ["DWHRAC_*"]
+#  Nombre de los jobs:
+#    check: attribute
+#    attribute: JOBNAME
+#    pattern: "^(EXA|BIN|BIM)_"
+#    folders: ["DWHRAC_*"]
+#    except: ["JOB_PRUEBA*"]

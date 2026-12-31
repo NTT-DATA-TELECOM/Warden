@@ -8,7 +8,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from ..rules import AuditResult
-from .explain import RULE_TEXT, explain, schedule_text
+from .explain import explain, schedule_text, type_text
 
 PRIORITY = {"ALTA": "1 - Corregir", "MEDIA": "2 - Revisar", "BAJA": "3 - Mejorar", "INFO": "4 - Informativo"}
 STATES = ["Pendiente", "En curso", "Corregido", "No aplica"]
@@ -25,7 +25,7 @@ def _finding_rows(result: AuditResult, severities: set[str]) -> list[list]:
             continue
         x = explain(result, f)
         rows.append([PRIORITY[f.severity.value], x["head"], x["what"], x["effect"], x["do"], f.job_name or "", f.folder or "",
-                     f.total_impact if f.is_root_cause else "", RULE_TEXT[f.rule_id][0],
+                     f.total_impact if f.is_root_cause else "", type_text(f),
                      f.accepted["expires"] if f.accepted else "", f.rule_id, f.id])
     return rows
 

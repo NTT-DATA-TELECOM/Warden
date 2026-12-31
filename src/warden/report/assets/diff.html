@@ -4,15 +4,22 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>__CSS__
-.old{color:var(--muted);text-decoration:line-through}.grid ul{margin:0;padding-left:16px}
+.lead{font-size:24px;line-height:1.3;font-weight:600;text-wrap:balance}.verdict .lead+p{font-size:15px;margin-top:8px}
+.chg{padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.chg:last-child{border:0}.chg summary{cursor:pointer}.chg .list{margin-top:6px}
+.qa{display:grid;gap:12px;margin:12px 0;max-width:85ch}.qa h4{margin:0 0 2px;font-size:13px;color:var(--muted);font-weight:600}.qa p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.qa .do{border-left:3px solid var(--accent);padding-left:12px}
+details.more{margin:10px 0}details.more>summary{cursor:pointer;color:var(--accent);padding:4px 0}
+.say{margin:10px 0;padding-left:18px;max-width:100ch;overflow-wrap:anywhere}.grid ul{margin:0;padding-left:16px}
+@media(max-width:640px){.lead{font-size:20px}}
 </style>
 </head>
 <body><div class="wrap">
-<header><h1>Comparación de mallas</h1><div class="sub" id="sub"></div></header>
-<div id="alerts"></div><div id="verdict"></div><section class="kpis" id="kpis"></section>
+<header><h1>Qué ha cambiado en la malla</h1><div class="sub" id="sub"></div></header>
+<div id="alerts"></div><div id="verdict"></div>
+<h2>Cambios principales</h2><div id="heads"></div>
 <div id="findings"></div>
-<h2>Jobs modificados</h2>
-<div class="filters"><input id="q" aria-label="Buscar en los cambios" placeholder="Buscar job, condición o valor…">
+<h2>Job por job</h2>
+<div class="filters"><input id="q" aria-label="Buscar en los cambios" placeholder="Buscar un job, una condición o un valor…">
 <select id="g" aria-label="Tipo de cambio"><option value="">Todos los cambios</option></select><span class="count" id="count"></span></div>
 <div id="jobs"></div><div id="rest"></div>
 </div>
@@ -21,42 +28,54 @@ const D = __DATA__;
 __JS__
 const LEVEL = {ALTA: "Corregir", MEDIA: "Revisar", BAJA: "Mejorar", INFO: "Informativo"}, level = s => `<span class="sev ${s}">${LEVEL[s]}</span>`;
 const S = D.summary, base = p => p.split(/[\\/]/).pop();
-$("sub").textContent = `Antes: ${base(D.old_file)} · Ahora: ${base(D.new_file)} · simulación ${D.simulation.start} → ${D.simulation.end} · generado ${D.generated_at.replace("T"," ")}`;
+$("sub").textContent = `Antes: ${base(D.old_file)} · Ahora: ${base(D.new_file)}`;
 const errs = [["antes", D.rule_errors.old], ["ahora", D.rule_errors.new]].flatMap(([w, e]) => Object.entries(e).map(([r, x]) => `${r} (${w}): ${x}`));
-$("alerts").innerHTML = (errs.length ? `<div class="alert err" role="alert"><b>Comparación incompleta.</b> Han fallado reglas:${items(errs)}</div>` : "")
+$("alerts").innerHTML = (errs.length ? `<div class="alert err" role="alert"><b>Comparación incompleta.</b> Han fallado comprobaciones y puede haber problemas que no aparecen aquí:${items(errs)}</div>` : "")
   + D.warnings.map(w => `<div class="alert">${esc(w)}</div>`).join("");
-const bad = D.findings_new.filter(f => f.severity === "ALTA" && !f.accepted).length
-  + D.findings_severity_changed.filter(f => f.severity === "ALTA" && !f.accepted).length;
-$("verdict").innerHTML = `<div class="panel verdict ${bad ? "bad" : ""}"><p>${bad
-  ? `El cambio introduce ${plural(bad, "problema que impide", "problemas que impiden")} que se ejecuten jobs.` : "El cambio no introduce problemas que impidan que se ejecuten jobs."}</p>
-  <p>${plural(S.findings_new, "aviso nuevo", "avisos nuevos")}, ${plural(S.findings_resolved, "resuelto", "resueltos")} y ${fmt(S.findings_unchanged)} sin cambios.</p></div>`;
-$("kpis").innerHTML = kpis([["Jobs añadidos", S.jobs_added], ["Jobs eliminados", S.jobs_removed], ["Jobs modificados", S.jobs_modified],
-  ["Cambian de días sin haberse tocado", S.jobs_rescheduled_indirectly], ["Dependencias añadidas", S.dependencies_added],
-  ["Dependencias eliminadas", S.dependencies_removed]]);
-const card = f => `<details class="f ${f.accepted ? "accepted" : ""}"><summary>${f.old_severity ? `${level(f.old_severity)} → ` : ""}${level(f.severity)}<span class="rid">${f.rule}</span>
-  <span class="t">${esc(f.title)}</span>${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.impact ? `<span class="imp">bloquea ${plural(f.impact, "job", "jobs")}</span>` : ""}</summary>
-  <div class="body"><table class="kv"><tr><th>Regla</th><td>${esc(D.rules[f.rule])}</td></tr><tr><th>Descripción</th><td>${esc(f.description)}</td></tr>
-  ${f.changed_jobs.length ? `<tr><th>Jobs implicados que han cambiado</th><td>${f.changed_jobs.map(esc).join("\n")}</td></tr>` : ""}
-  ${f.recommendation ? `<tr><th>Recomendación</th><td>${esc(f.recommendation)}</td></tr>` : ""}<tr><th>ID</th><td>${esc(f.id)}</td></tr></table></div></details>`;
-const block = (t, a, empty) => a.length ? `<h2>${t} (${fmt(a.length)})</h2>${a.map(card).join("")}` : (empty ? `<h2>${t}</h2><p class="muted">${empty}</p>` : "");
-$("findings").innerHTML = block("Problemas y avisos nuevos", D.findings_new, "Ninguno.") + block("Cambian de nivel", D.findings_severity_changed)
-  + block("Resueltos", D.findings_resolved, "Ninguno.");
-[...new Set(D.jobs_modified.flatMap(j => j.changes.map(c => c.group)))].sort().forEach(g => $("g").add(new Option(g[0].toUpperCase() + g.slice(1), g)));
+const isBad = f => f.severity === "ALTA" && f.rule !== "CTM006" && !f.accepted;
+const bad = D.findings_new.filter(isBad).length + D.findings_severity_changed.filter(isBad).length;
+const same = !D.headlines.length && !D.jobs_modified.length;
+$("verdict").innerHTML = `<div class="panel verdict ${bad || errs.length ? "bad" : ""}"><p class="lead">${bad
+  ? `El cambio introduce ${plural(bad, "problema que impide", "problemas que impiden")} que se ejecuten jobs` : errs.length ? "No se han encontrado problemas graves nuevos, pero la comparación está incompleta"
+  : same ? "Las dos mallas son iguales" : "El cambio no introduce problemas que impidan que se ejecuten jobs"}</p>
+  <p>${[[S.jobs_modified, "job modificado", "jobs modificados"], [S.jobs_added, "nuevo", "nuevos"], [S.jobs_removed, "eliminado", "eliminados"]].filter((x, i) => !i || x[0]).map(x => plural(...x)).join(", ")}.
+  ${plural(S.findings_new, "aviso nuevo", "avisos nuevos")} y ${plural(S.findings_resolved, "resuelto", "resueltos")}; ${plural(S.findings_unchanged, "ya existía", "ya existían")} antes y no ${S.findings_unchanged === 1 ? "cambia" : "cambian"}.</p></div>`;
+$("heads").innerHTML = D.headlines.length ? `<div class="panel">${D.headlines.map(h => `<div class="chg">${h.items.length ? `<details><summary>${esc(h.text)}</summary><div class="list">${h.items.map(esc).join("<br>")}</div></details>` : esc(h.text)}</div>`).join("")}</div>`
+  : `<div class="empty">${same ? "Ninguno." : "Solo hay cambios menores. Están en «Job por job»."}</div>`;
+const card = gone => f => `<details class="f ${f.accepted ? "accepted" : ""}"><summary>${f.old_severity ? `${level(f.old_severity)} → ` : ""}${f.rule === "CTM022" ? '<span class="sev">Norma</span>' : level(f.severity)}
+  <span class="t">${esc(f.explanation.head)}${f.rule === "CTM022" ? `<br><span class="muted">${esc(f.type)}</span>` : ""}</span>${f.accepted ? '<span class="tag">Aceptado</span>' : ""}${f.impact ? `<span class="tag">${gone ? "Bloqueaba" : "Bloquea"} ${plural(f.impact, "job", "jobs")}</span>` : ""}</summary>
+  <div class="body"><div class="qa"><div><h4>${gone ? "Qué pasaba" : "Qué pasa"}</h4><p>${esc(f.explanation.what)}</p></div>
+  ${gone ? "" : `<div><h4>Qué consecuencias tiene</h4><p>${esc(f.explanation.effect)}</p></div>${f.explanation.do ? `<div class="do"><h4>Qué hacer</h4><p>${esc(f.explanation.do)}</p></div>` : ""}`}
+  ${f.changed_jobs.length ? `<div><h4>Jobs relacionados que han cambiado</h4><p>${f.changed_jobs.map(esc).join("\n")}</p></div>` : ""}</div>
+  <details class="more"><summary>Ver datos técnicos</summary><table class="kv"><tr><th>Regla</th><td>${esc(f.rule)} — ${esc(D.rules[f.rule])} (severidad ${esc(f.severity)})</td></tr><tr><th>Descripción</th><td>${esc(f.description)}</td></tr>
+  ${f.recommendation ? `<tr><th>Recomendación</th><td>${esc(f.recommendation)}</td></tr>` : ""}<tr><th>ID</th><td>${esc(f.id)}</td></tr></table></details></div></details>`;
+// El bloqueo propagado ya se ve en su causa: no se repite.
+const block = (t, all, none, gone) => { const a = all.filter(f => f.rule !== "CTM006"), main = a.filter(f => f.severity !== "INFO" || f.old_severity), info = a.filter(f => f.severity === "INFO" && !f.old_severity);
+  if (!a.length && !none) return "";
+  return `<h2>${t}</h2>${main.map(card(gone)).join("") || `<p class="muted">${none}</p>`}${info.length ? `<details class="more"><summary>Ver ${plural(info.length, "aviso informativo", "avisos informativos")}</summary>${info.map(card(gone)).join("")}</details>` : ""}`; };
+$("findings").innerHTML = block("Problemas nuevos", D.findings_new, "Ninguno.") + block("Problemas que cambian de nivel", D.findings_severity_changed) + block("Problemas resueltos", D.findings_resolved, "Ninguno.", true);
+const GROUP = {"planificación": "Cuándo se ejecutan", "condiciones": "A quién esperan", "acciones": "Avisos y acciones", "ejecución": "Qué ejecutan y otros datos", "efecto": "Cambian los días de ejecución"};
+[...new Set(D.jobs_modified.flatMap(j => j.changes.map(c => c.group)))].sort().forEach(g => $("g").add(new Option(GROUP[g] || g, g)));
 const vals = a => a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<span class="muted">—</span>';
+let shown = 50;
 function render(){
-  const q = $("q").value.toLowerCase(), g = $("g").value;
+  const q = $("q").value.trim().toLowerCase(), g = $("g").value;
   const rows = D.jobs_modified.filter(j => (!g || j.changes.some(c => c.group === g)) && (!q || JSON.stringify(j).toLowerCase().includes(q)));
   $("count").textContent = `${fmt(rows.length)} de ${fmt(D.jobs_modified.length)}`;
-  $("jobs").innerHTML = rows.map(j => `<details class="f" ${rows.length <= 5 ? "open" : ""}><summary><span class="t">${esc(j.job_name)}</span><span class="tag">${esc(j.folder)}</span>
-    ${j.only_effect ? '<span class="tag">El job no se ha tocado</span>' : ""}<span class="imp">${[...new Set(j.changes.map(c => c.field))].map(esc).join(", ")}</span></summary>
-    <div class="body scroll"><table class="grid"><tr><th>Campo</th><th>Antes / quitado</th><th>Ahora / añadido</th></tr>${j.changes.filter(c => !g || c.group === g).map(c =>
-      `<tr><td>${esc(c.field)}</td><td>${vals(c.old)}</td><td>${vals(c.new)}</td></tr>`).join("")}</table>
-    ${j.last_change ? `<p class="muted">Último cambio en Control-M: ${esc(j.last_change)}</p>` : ""}</div></details>`).join("") || '<div class="empty">Sin cambios para estos filtros.</div>';
+  $("jobs").innerHTML = rows.slice(0, shown).map(j => `<details class="f" ${rows.length <= 5 ? "open" : ""}><summary><span class="t">${esc(j.job_name)}<br><span class="muted">${esc(j.explanation[0])}${j.explanation.length > 1 ? ` Y ${plural(j.explanation.length - 1, "cambio más", "cambios más")}.` : ""}</span></span>
+    <span class="tag">${esc(j.folder)}</span></summary>
+    <div class="body"><ul class="say">${j.explanation.map(x => `<li>${esc(x)}</li>`).join("")}</ul>${j.last_change ? `<p class="muted">Último cambio en Control-M: ${esc(j.last_change)}</p>` : ""}
+    <details class="more"><summary>Ver datos técnicos</summary><div class="scroll"><table class="grid"><tr><th>Campo</th><th>Antes / quitado</th><th>Ahora / añadido</th></tr>${j.changes.map(c =>
+      `<tr><td>${esc(c.field)}</td><td>${vals(c.old)}</td><td>${vals(c.new)}</td></tr>`).join("")}</table></div></details></div></details>`).join("")
+    + (rows.length > shown ? `<p><button class="btn" id="more">Mostrar más (quedan ${fmt(rows.length - shown)})</button></p>` : "")
+    || `<div class="empty">${D.jobs_modified.length ? "Nada coincide con la búsqueda." : "Ningún job modificado."}</div>`;
+  if ($("more")) $("more").onclick = () => { shown += 200; render(); };
 }
-$("q").oninput = $("g").onchange = render; render();
-const lst = (t, a) => a.length ? `<h2>${t} (${fmt(a.length)})</h2><div class="list">${a.map(esc).join("<br>")}</div>` : "";
+$("q").oninput = $("g").onchange = () => { shown = 50; render(); }; render();
+const lst = (t, a) => a.length ? `<details class="more"><summary>Ver ${t} (${fmt(a.length)})</summary><div class="list">${a.map(esc).join("<br>")}</div></details>` : "";
 const dep = d => `${d.producer} → ${d.consumer}   ${d.condition}`;
-$("rest").innerHTML = lst("Jobs añadidos", D.jobs_added) + lst("Jobs eliminados", D.jobs_removed) + lst("Cambios en folders", D.folder_changes)
-  + lst("Dependencias añadidas", D.dependencies_added.map(dep)) + lst("Dependencias eliminadas", D.dependencies_removed.map(dep));
+$("rest").innerHTML = `<h2>Listas completas</h2>` + lst("jobs añadidos", D.jobs_added) + lst("jobs eliminados", D.jobs_removed)
+  + lst("dependencias añadidas", D.dependencies_added.map(dep)) + lst("dependencias eliminadas", D.dependencies_removed.map(dep))
+  + `<p class="muted">Periodo simulado: del ${esc(D.simulation.start)} al ${esc(D.simulation.end)}. Warden ${esc(D.version)}, generado el ${esc(D.generated_at.replace("T", " "))}.</p>`;
 </script>
 </body></html>

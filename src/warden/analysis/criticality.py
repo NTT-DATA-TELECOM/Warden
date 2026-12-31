@@ -27,9 +27,9 @@ class JobImpact:
 
 def failure_reactions(job: ControlMJob) -> list[str]:
     out = []
-    whens = sorted({s.get("WHEN") or "?" for s in job.shouts})
-    if whens:
-        out.append("SHOUT " + "/".join(whens))
+    # LATESUB, EXECTIME y similares avisan de retrasos, no de fallos.
+    if any((s.get("WHEN") or "").upper() == "NOTOK" for s in job.shouts):
+        out.append("SHOUT NOTOK")
     notok = [a for a in job.conditional_actions if (a.code or "").strip().upper() == "NOTOK"]
     if notok:
         kinds = {o["type"] for a in notok for o in a.other_actions}

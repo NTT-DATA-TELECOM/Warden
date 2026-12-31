@@ -73,15 +73,19 @@ const LEVEL = {
   MEDIA: ["Revisar", "Puede fallar, pero depende de algo que el XML no muestra. Consúltalo con quien conozca la cadena."],
   BAJA: ["Mejorar", "No impide que se ejecute nada. Es limpieza para cuando haya tiempo."],
   INFO: ["Informativo", "Datos de contexto. No hay que hacer nada, salvo que busques algo concreto."]};
+// Las normas del equipo van aparte: no son riesgos y taparían los avisos que sí lo son.
+if (D.norms.length) LEVEL.NORMA = ["Normas", "Jobs que no siguen una norma del equipo. No significa que vayan a fallar."];
+F.forEach(f => f.lvl = f.norm ? "NORMA" : f.sev);
 const level = s => `<span class="sev ${s}">${LEVEL[s][0]}</span>`;
 const jobLink = i => `<button class="link" data-job="${i}">${esc(J[i].n)}</button>`;
 const findLink = f => `<button class="link" data-find="${esc(f.id)}">${esc(f.x.head)}</button>`;
 const dayMs = 864e5, start = Date.parse(D.sim.start + "T00:00:00Z"), iso = n => new Date(start + n * dayMs).toISOString().slice(0, 10);
 const nice = d => new Date(d.slice(0, 10) + "T00:00:00Z").toLocaleDateString("es-ES", {day: "numeric", month: "long", year: "numeric", timeZone: "UTC"});
+const typeOf = f => f.norm || f.rule, typeName = k => T[k] ? T[k][0] : `No cumplen: ${k}`, typeText = k => T[k] ? T[k][1] : ((D.norms.find(n => n.name === k) || {}).reason || T.CTM022[1]);
 const HEADS = {}; F.forEach(f => HEADS[f.x.head] = (HEADS[f.x.head] || 0) + 1);
 // Dos problemas con el mismo título se distinguen por su folder y su condición.
 const which = f => HEADS[f.x.head] > 1 ? [f.folder, f.cond].filter(Boolean).join(" · ") : "";
-const pend = s => F.filter(f => f.sev === s && !f.accepted);
+const pend = s => F.filter(f => f.lvl === s && !f.accepted);
 
 $("sub").textContent = `${D.files.join(" + ")} · generado el ${nice(D.generated)}`;
 const errs = Object.entries(D.rule_errors).map(([r, e]) => `${(T[r] || [r])[0]} (${r}): ${e}`);
@@ -155,6 +159,9 @@ function dayDetail(n){
   ${P.length > 1 ? `<h2>Evolución</h2><div class="panel scroll"><table class="grid"><tr><th>Export</th><th class="num">Corregir</th><th></th><th class="num">Revisar</th><th class="num">Nuevos</th><th class="num">Resueltos</th></tr>
     ${P.slice(-6).reverse().map(p => `<tr><td class="nw">${nice(p.export_date)}</td><td class="num">${fmt(p.pending.ALTA)}</td><td class="barcell"><span class="bar" style="width:${100 * p.pending.ALTA / top}%"></span></td><td class="num">${fmt(p.pending.MEDIA)}</td><td class="num">${p.new ? fmt(p.new.length) : "—"}</td><td class="num">${p.resolved ? fmt(p.resolved.length) : "—"}</td></tr>`).join("")}</table>
     <p class="muted">Nuevos y resueltos incluyen los niveles Corregir, Revisar y Mejorar.${versions ? " Algunos exports se revisaron con otra versión de Warden, así que parte del cambio puede deberse a la herramienta." : ""}</p></div>` : ""}
+  ${D.norms.length ? `<h2>Normas del equipo</h2><div class="panel scroll"><table class="grid"><tr><th>Norma</th><th class="num">La cumplen</th><th></th><th class="num">No la cumplen</th></tr>
+    ${D.norms.map(n => { const ok = n.checked - n.failed, f = F.find(x => x.norm === n.name); return `<tr><td>${f ? `<button class="link" data-find="${f.id}">${esc(n.name)}</button>` : esc(n.name)}${n.reason ? `<div class="muted">${esc(n.reason)}</div>` : ""}</td>
+      <td class="num">${n.checked ? `${fmt(ok)} de ${fmt(n.checked)}` : "Sin jobs"}</td><td class="barcell">${n.checked ? `<span class="bar" style="width:${100 * ok / n.checked}%" title="${Math.floor(100 * ok / n.checked)} %"></span>` : ""}</td><td class="num">${fmt(n.failed)}</td></tr>`; }).join("")}</table></div>` : ""}
   ${Object.keys(O.per_day).length ? `<details class="more"><summary>Ver qué días habrá fallos</summary><div class="panel"><p class="muted">Número de problemas por día. Pulsa un día para ver cuáles son.</p>
     <div class="legend"><span><i style="background:var(--h0)"></i>Ninguno</span>${[1, 2, 3, 4].map(n => `<span><i class="l${n}"></i>${n}${n === 4 ? " o más" : ""}</span>`).join("")}</div>
     ${calendar(O.per_day, n => plural(n, "problema", "problemas"), true)}<div id="day" aria-live="polite"></div></div></details>` : ""}
@@ -173,12 +180,12 @@ const clearFilters = () => ["fText", "fFolder", "fApp", "fAcc"].forEach(i => $(i
 function apply(openGroups){
   const q = $("fText").value.trim().toLowerCase(), fo = $("fFolder").value, ap = $("fApp").value, ac = $("fAcc").value;
   const rows = F.filter(f => (!fo || f.folder === fo) && (!ap || f.app === ap) && (!ac || (ac === "a") === !!f.accepted)
-    && (!q || [f.job_key, f.cond, f.title, f.x.head, f.x.what, f.id].join(" ").toLowerCase().includes(q)));
-  $("seg").innerHTML = Object.keys(LEVEL).map(s => `<button data-seg="${s}" aria-pressed="${s === seg}">${level(s)} (${fmt(rows.filter(f => f.sev === s).length)})</button>`).join("");
+    && (!q || [f.job_key, f.cond, f.title, f.x.head, f.x.what, f.norm, f.id].join(" ").toLowerCase().includes(q)));
+  $("seg").innerHTML = Object.keys(LEVEL).map(s => `<button data-seg="${s}" aria-pressed="${s === seg}">${level(s)} (${fmt(rows.filter(f => f.lvl === s).length)})</button>`).join("");
   $("segtext").textContent = LEVEL[seg][1];
-  groups = {}; rows.filter(f => f.sev === seg).forEach(f => (groups[f.rule] ||= []).push(f));
+  groups = {}; rows.filter(f => f.lvl === seg).forEach(f => (groups[typeOf(f)] ||= []).push(f));
   const keys = Object.keys(groups).sort((x, y) => groups[y].length - groups[x].length), n = keys.reduce((t, k) => t + groups[k].length, 0);
-  $("list").innerHTML = keys.map(k => `<details class="grp" data-rule="${k}" ${openGroups === true || keys.length === 1 || seg === "ALTA" || n <= 12 ? "open" : ""}><summary><b>${esc(T[k][0])}</b> (${fmt(groups[k].length)})<span class="muted">${esc(T[k][1])}</span></summary><div></div></details>`).join("")
+  $("list").innerHTML = keys.map(k => `<details class="grp" data-rule="${esc(k)}" ${openGroups === true || keys.length === 1 || seg === "ALTA" || n <= 12 ? "open" : ""}><summary><b>${esc(typeName(k))}</b> (${fmt(groups[k].length)})<span class="muted">${esc(typeText(k))}</span></summary><div></div></details>`).join("")
     || `<div class="empty">${q || fo || ap || ac ? "Nada coincide con la búsqueda en este nivel. Prueba en los otros." : "Nada en este nivel."}</div>`;
   $("list").querySelectorAll(".grp[open]").forEach(g => fillGroup(g, 30));
 }
@@ -212,9 +219,9 @@ $("list").addEventListener("toggle", e => { const d = e.target; if (!d.open) ret
   if (d.dataset.id && !d.dataset.loaded) { const f = byId[d.dataset.id]; d.dataset.loaded = 1; d.querySelector(".body").innerHTML = body(f); if (f.graph && f.sev !== "BAJA" && f.sev !== "INFO") findingGraph(d.querySelector(".g"), f.graph); }
 }, true);
 function openFinding(id){
-  const f = byId[id]; clearFilters(); seg = f.sev; apply();
-  const g = $("list").querySelector(`[data-rule="${f.rule}"]`);
-  fillGroup(g, Math.max(30, groups[f.rule].indexOf(f) + 1)); g.open = true;
+  const f = byId[id]; clearFilters(); seg = f.lvl; apply();
+  const g = [...$("list").querySelectorAll("[data-rule]")].find(x => x.dataset.rule === typeOf(f));
+  fillGroup(g, Math.max(30, groups[typeOf(f)].indexOf(f) + 1)); g.open = true;
   const d = g.querySelector(`[data-id="${id}"]`); d.open = true; setTimeout(() => d.scrollIntoView({block: "start"}), 60);
 }
 let tm; $("fText").oninput = () => { clearTimeout(tm); tm = setTimeout(apply, 200); };
@@ -252,7 +259,7 @@ let tm; $("fText").oninput = () => { clearTimeout(tm); tm = setTimeout(apply, 20
 
 /* ---------- ayuda ---------- */
 $("p-ayuda").innerHTML = `<h2 style="margin-top:0">Cómo leer este informe</h2><p>Empieza por <button class="link" data-go="resumen">Resumen</button>: indica cuántos problemas hay y cuáles corregir primero. En cada uno, <b>Ver qué hacer</b> explica qué pasa, qué consecuencias tiene y cómo resolverlo.</p>
-  <h2>Los cuatro niveles</h2><dl>${Object.entries(LEVEL).map(([s, [, t]]) => `<dt>${level(s)} <span class="muted">(${s} en el JSON y en la consola)</span></dt><dd>${t}</dd>`).join("")}</dl>
+  <h2>Los niveles</h2><dl>${Object.entries(LEVEL).map(([s, [, t]]) => `<dt>${level(s)} <span class="muted">(${s === "NORMA" ? "CTM022" : s} en el JSON y en la consola)</span></dt><dd>${t}</dd>`).join("")}</dl>
   <h2>Palabras que aparecen</h2><dl>
   <dt>Malla</dt><dd>El conjunto de jobs y sus dependencias.</dd><dt>Job</dt><dd>Un proceso que Control-M ejecuta de forma automática.</dd><dt>Folder</dt><dd>Un grupo de jobs que se planifican juntos.</dd>
   <dt>Condición</dt><dd>La señal que un job deja al terminar para que otro pueda arrancar. Si no llega, el job que la espera no arranca.</dd>
@@ -333,7 +340,7 @@ function showJob(i){
   ${row("A quién espera", np ? plural(np, "job o condición", "jobs o condiciones") : "A nadie: arranca a su hora")}${row("Quién le espera", ns ? plural(ns, "job", "jobs") : "Nadie")}
   ${row("Si falla", (j.t ? `Se quedan parados ${plural(j.t, "job", "jobs")}` : "No para ningún otro job") + (j.r.length ? `. Avisa o reacciona: ${j.r.join(", ")}` : ". No avisa ni reacciona"))}
   ${row("Folder", j.f + (D.meshes.length > 1 ? ` (${D.meshes[j.m]})` : ""))}</table></div>
-  ${mine.length ? `<h3>Problemas de este job</h3><div class="panel">${mine.map(f => `<div>${level(f.sev)} ${findLink(f)}</div>`).join("")}</div>` : ""}
+  ${mine.length ? `<h3>Problemas de este job</h3><div class="panel">${mine.map(f => `<div>${level(f.lvl)} ${findLink(f)}</div>`).join("")}</div>` : ""}
   <h3>Qué hay antes y después</h3><div id="jg"></div>
   <div class="two"><details class="more"><summary>Ver a quién espera (${fmt(np)})</summary>${dep(PRED[i], j.w.map(([c, t]) => `<br>${esc(c)} (${t === "ext" ? "de otro sistema" : "nadie la genera"})`).join(""))}</details>
   <details class="more"><summary>Ver quién le espera (${fmt(ns)})</summary>${dep(SUCC[i])}</details></div>

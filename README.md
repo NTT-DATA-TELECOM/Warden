@@ -44,9 +44,11 @@ y `logs/controlm_audit_YYYYMMDD_HHMMSS.log`.
 ### Comparar exports (`diff`)
 
 Audita los dos XML con el mismo periodo y configuración y genera `report/warden_diff_*.html` y `.json` con los jobs añadidos,
-eliminados y modificados (campo a campo), las dependencias que cambian y los hallazgos nuevos, resueltos o con otra severidad.
+eliminados y modificados, las dependencias que cambian y los hallazgos nuevos, resueltos o con otra severidad.
 Con `--fail-on ALTA` devuelve 1 solo si el cambio **introduce** hallazgos de esa severidad: sirve para validar un pase.
 
+* El HTML lo cuenta en frases («34 jobs dejan de esperar a X», «Y deja de ejecutarse automáticamente») y agrupa los cambios que
+  comparten origen. El detalle campo a campo está en «Ver datos técnicos».
 * Un job que solo cambia de JOBISN o de folder se reconoce como el mismo si su nombre es único entre los no emparejados.
 * También indica los jobs que nadie ha tocado pero que se ordenan otros días, por ejemplo porque ha cambiado quien los fuerza.
 * De las variables solo se muestra el nombre, porque su valor puede ser sensible. `CMDLINE` sí se muestra entero.
@@ -108,7 +110,7 @@ src/warden/
   scheduler/                  evaluación de calendario (calendar_rules) y simulación con DOFORCEJOB y PREV/NEXT
   rules/                      reglas independientes con identificador + motor + impacto/causa raíz
   analysis/                   aceptados, «¿y si…?», jobs críticos, entre mallas, comparación, histórico, recursos y dependencias que sobran
-  report/                     HTML autocontenido, JSON, Excel y CSV; explain.py redacta los textos (plantillas en report/assets/)
+  report/                     HTML autocontenido, JSON, Excel y CSV; explain*.py redactan los textos (plantillas en report/assets/)
   config/loader.py            controlm_rules.yaml
   performance/                interfaces para la futura fase de rendimiento (no implementada)
 ```
@@ -142,6 +144,7 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 | CTM019 | `DOFORCEJOB` hacia un job o folder que no está en la malla | MEDIA; INFO si el folder no está en los XML, es remoto o usa variables |
 | CTM020 | Dependencia INCOND PREV/NEXT sin productor en la fecha lógica requerida | ALTA |
 | CTM021 | Un job pide más unidades de un recurso cuantitativo que las configuradas en `resources` | ALTA |
+| CTM022 | El job no sigue una norma del equipo (`team_rules`) | La que indique la norma: MEDIA, BAJA o INFO |
 
 ### Principios
 
@@ -185,6 +188,10 @@ comprobación de consistencia (CTM012) y como pista en las recomendaciones.
 * `simulation.week_of_month`: qué significa `D6W1`, `occurrence` (primer sábado del mes) o `calendar_week` (sábado de la primera
   semana, con `week_start`). Hay que confirmarlo en vuestra instalación.
 * `resources`: capacidad de los recursos cuantitativos (CTM021).
+* `team_rules`: normas propias del equipo (CTM022). Tres comprobaciones: `attribute` (un atributo tiene valor o cumple un patrón),
+  `condition_name` y `notify_on_failure` (avisa con correo o SHOUT siempre que termina mal; un aviso para un código concreto no
+  cuenta). Se limitan con `folders`, `jobs`, `except` y `min_impact`. El informe las muestra aparte, con su grado de cumplimiento.
+  Al añadir o cambiar una norma, sus avisos no figuran como nuevos en la evolución. En `diff`, los dos XML usan las mismas normas.
 * `thresholds`, `severity_overrides`, `disabled_rules`, `naming`, `valid_on_codes`.
 
 ## Resultado sobre el XML real (30-10-2026 08:47, 1.323 jobs, 9 folders)

@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from .calendars import CalendarDef, parse_calendars
+from .team_rules import TeamRule, parse_team_rules
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class AuditConfig:
     week_of_month: str | None = None       # significado de WEEKDAYS=DnWm: "occurrence" | "calendar_week"
     calendars: dict[str, CalendarDef] = field(default_factory=dict)
     resources: dict[str, int] = field(default_factory=dict)
+    team_rules: list[TeamRule] = field(default_factory=list)
     new_day_time: str | None = None
     user_daily_times: dict[str, str] = field(default_factory=dict)
     fan_in_info: int = 15
@@ -103,6 +105,7 @@ def load_config(path: str | Path | None = None) -> AuditConfig:
         week_of_month=week_of_month,
         calendars=parse_calendars(raw.get("calendars") or {}),
         resources={str(k): int(v) for k, v in (raw.get("resources") or {}).items()},
+        team_rules=parse_team_rules(raw.get("team_rules") or {}),
         new_day_time=str(sim["new_day_time"]) if sim.get("new_day_time") else None,
         user_daily_times={str(k): str(v) for k, v in (sim.get("user_daily_times") or {}).items()},
         fan_in_info=int(thr.get("fan_in_info", 15)),

@@ -11,6 +11,8 @@ from ..analysis.diff import MeshDiff
 from ..model import Finding
 from ..rules import RULE_NAMES
 from .assets_loader import render
+from .explain import RULE_TEXT, explain, type_text
+from .explain_diff import explain_diff
 
 
 def build_diff_payload(d: MeshDiff, generated_at: datetime) -> dict:
@@ -20,15 +22,17 @@ def build_diff_payload(d: MeshDiff, generated_at: datetime) -> dict:
         j = nj.get(k) or oj.get(k)
         return f"{j.job_name} [{j.folder}]" if j else k
 
-    def finding(f: Finding) -> dict:
+    def finding(f: Finding, r=d.new) -> dict:
         return {"id": f.id, "rule": f.rule_id, "severity": f.severity.value, "title": f.title, "job": f.job,
                 "description": f.description, "recommendation": f.recommendation, "impact": f.total_impact,
-                "accepted": f.accepted, "changed_jobs": [label(k) for k in d.related_jobs(f)]}
+                "accepted": f.accepted, "type": type_text(f) if f.rule_id in RULE_TEXT else f.rule_name, "explanation": explain(r, f),
+                "changed_jobs": [label(k) for k in d.related_jobs(f)]}
 
-    def by_severity(items: list[Finding]) -> list[dict]:
-        return [finding(f) for f in sorted(items, key=lambda f: (f.severity.rank, -f.total_impact, f.id))]
+    def by_severity(items: list[Finding], r=d.new) -> list[dict]:
+        return [finding(f, r) for f in sorted(items, key=lambda f: (f.severity.rank, -f.total_impact, f.id))]
 
     sim = d.new.simulator
+    headlines, sentences = explain_diff(d)
     return {
         "tool": "Warden", "version": __version__, "generated_at": generated_at.isoformat(timespec="seconds"),
         "old_file": d.old.workspace.source_files[0], "new_file": d.new.workspace.source_files[0],
@@ -43,12 +47,13 @@ def build_diff_payload(d: MeshDiff, generated_at: datetime) -> dict:
             "findings_new": len(d.new_findings), "findings_resolved": len(d.resolved_findings),
             "findings_severity_changed": len(d.severity_changes), "findings_unchanged": d.unchanged_findings,
         },
+        "headlines": headlines,
         "jobs_added": [label(k) for k in d.added], "jobs_removed": [label(k) for k in d.removed],
-        "jobs_modified": [{**asdict(m), "only_effect": m.only_effect} for m in d.modified],
+        "jobs_modified": [{**asdict(m), "explanation": sentences[m.key], "only_effect": m.only_effect} for m in d.modified],
         "folder_changes": d.folder_changes,
         "dependencies_added": [{"producer": label(p), "consumer": label(c), "condition": n} for p, c, n in d.deps_added],
         "dependencies_removed": [{"producer": label(p), "consumer": label(c), "condition": n} for p, c, n in d.deps_removed],
-        "findings_new": by_severity(d.new_findings), "findings_resolved": by_severity(d.resolved_findings),
+        "findings_new": by_severity(d.new_findings), "findings_resolved": by_severity(d.resolved_findings, d.old),
         "findings_severity_changed": [{**finding(f), "old_severity": o.severity.value} for o, f in d.severity_changes],
     }
 

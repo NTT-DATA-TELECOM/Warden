@@ -78,6 +78,8 @@ def build_payload(result: AuditResult, generated_at: datetime, accepted: Accepte
             for i in critical_jobs(result, impacts)
         ],
         "history": history,
+        "team_rules": [{"name": n.rule.name, "severity": n.rule.severity, "reason": n.rule.reason, "checked": n.checked, "failed": len(n.failed)}
+                       for n in result.norms],
         "redundant_dependencies": redundant_dependencies(result),
         "resources": shared_resources(result),
         "cross_mesh": asdict(analyse_meshes(result)),

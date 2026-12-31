@@ -37,6 +37,7 @@ RULE_NAMES = {
     "CTM019": "DOFORCEJOB sin destino",
     "CTM020": "Incompatibilidad temporal",
     "CTM021": "Recurso insuficiente",
+    "CTM022": "Norma del equipo",
 }
 
 

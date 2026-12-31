@@ -20,6 +20,7 @@ from .model import ControlMWorkspace, Finding, Severity
 from .parser import XmlInputError, parse_workspace
 from .report.diff_report import write_diff_html, write_diff_json
 from .report.excel_report import write_csv, write_excel
+from .report.explain_diff import explain_diff
 from .report.html_report import write_html
 from .report.json_report import build_payload, build_summary, write_json
 from .rules import RULE_NAMES, RULES, AuditEngine, AuditResult
@@ -138,6 +139,8 @@ def _load_config(path: Path | None) -> AuditConfig:
     bad = sorted(v for v in config.severity_overrides.values() if v not in Severity.__members__)
     if bad:
         raise InputError(f"Configuración: severity_overrides contiene severidades no válidas: {', '.join(bad)}")
+    if config.severity_overrides.get("CTM022") == "ALTA":
+        raise InputError("Configuración: CTM022 (normas del equipo) no puede ser ALTA, que se reserva para jobs que no pueden ejecutarse")
     return config
 
 
@@ -241,6 +244,9 @@ def _audit(args: argparse.Namespace, now: datetime, stamp: str, log_file: Path) 
         f"  ALTA: {sev['ALTA']}  (causas raíz: {len(pending_causes(result))})   MEDIA: {sev['MEDIA']}   BAJA: {sev['BAJA']}   INFO: {sev['INFO']}",
     ]
     lines += _accepted_lines(s["accepted"], acc)
+    if result.norms:
+        n = sum(f.rule_id == "CTM022" and not f.accepted for f in result.findings)
+        lines.append(f"  Incumplimientos de normas del equipo (incluidos arriba): {n}")
     last = history["points"][-1] if history else {"new": None}
     if last["new"] is not None:
         lines.append(f"  Desde el export anterior ({history['points'][-2]['export_date'][:10]}): "
@@ -270,6 +276,7 @@ def _diff(args: argparse.Namespace, now: datetime, stamp: str, log_file: Path) -
     for r in (old, new):
         apply_accepted(r, accepted, now.date())
     d = compare(old, new)
+    heads, _ = explain_diff(d)
     outputs = []
     if not args.no_json:
         outputs.append(write_diff_json(d, args.output_dir / f"warden_diff_{stamp}.json", now))
@@ -281,6 +288,8 @@ def _diff(args: argparse.Namespace, now: datetime, stamp: str, log_file: Path) -
              f"  Jobs: +{len(d.added)} -{len(d.removed)}, {len(touched)} modificados, "
              f"{len(d.modified) - len(touched)} con otra planificación por cambios ajenos",
              f"  Dependencias: +{len(d.deps_added)} -{len(d.deps_removed)}", *(f"  {c}" for c in d.folder_changes),
+             *(["  Qué ha cambiado:"] + [f"    {h['text']}" for h in heads[:12]] if heads else []),
+             *([f"    ... y {len(heads) - 12} cambios más en el informe"] if len(heads) > 12 else []),
              f"  Hallazgos: {len(d.new_findings)} nuevos, {len(d.resolved_findings)} resueltos, "
              f"{len(d.severity_changes)} cambian de severidad, {d.unchanged_findings} siguen igual"]
     lines += _finding_lines("Nuevos", d.new_findings) + _finding_lines("Resueltos", d.resolved_findings)

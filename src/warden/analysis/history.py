@@ -32,6 +32,7 @@ def build_entry(result: AuditResult, now: datetime) -> dict:
         "datacenters": sorted({f.datacenter for f in ws.folders.values() if f.datacenter}),
         "folders": sorted(ws.folders), "jobs": ws.real_jobs,
         "pending": {s: pending.get(s, 0) for s in ("ALTA", "MEDIA", "BAJA")},
+        "team_rules": hashlib.sha256(repr(result.config.team_rules).encode()).hexdigest()[:12] if result.config.team_rules else "",
         "findings": {f.id: f.severity.value for f in tracked},
     }
 
@@ -57,11 +58,14 @@ def trend(entries: list[dict], current: dict) -> dict:
                    and e["export_date"] <= current["export_date"]), key=lambda e: e["export_date"]) + [current]
     points = []
     for i, e in enumerate(same):
-        prev = same[i - 1]["findings"] if i else None
+        prev, now = same[i - 1]["findings"] if i else None, e["findings"]
+        if i and same[i - 1].get("team_rules", "") != e.get("team_rules", ""):
+            # Han cambiado las normas del equipo, no la malla: sus avisos no son nuevos ni están resueltos.
+            prev, now = ({k: v for k, v in x.items() if not k.startswith("CTM022")} for x in (prev, now))
         point = {"export_date": e["export_date"], "pending": e["pending"], "version": e["version"], "new": None, "resolved": None}
         if prev is not None:
-            point["new"] = sorted(e["findings"].keys() - prev.keys())
-            point["resolved"] = sorted(prev.keys() - e["findings"].keys())
+            point["new"] = sorted(now.keys() - prev.keys())
+            point["resolved"] = sorted(prev.keys() - now.keys())
         points.append(point)
     first_seen = {}
     for fid in current["findings"]:
